@@ -5,10 +5,7 @@ import { object, type Json } from "@just-run/contracts/values";
 
 type Mount = { names?: Set<string>; pointers: Set<string> };
 
-// 只裁剪导出表，选中的树仍完整交给命令插件解释（包括别名、参数冲突和逐级帮助）。
-export function selectCommands(
-  { cli, file }: CommandSource, names?: Set<string>, fragments?: Map<string, Json>,
-) {
+function commandSelection(file: string, names?: Set<string>) {
   const imports = new Map<string, Mount>();
   function need(alias: string): Mount {
     const prior = imports.get(alias);
@@ -55,6 +52,21 @@ export function selectCommands(
     }
     return value;
   }
+  return { table, visit, imports };
+}
+
+// 片段按子树解释，不能当作一张新的顶层命令表。
+export function fragmentImports(file: string, fragment: Json) {
+  const { visit, imports } = commandSelection(file);
+  visit(fragment);
+  return imports;
+}
+
+// 只裁剪导出表，选中的树仍完整交给命令插件解释（包括别名、参数冲突和逐级帮助）。
+export function selectCommands(
+  { cli, file }: Pick<CommandSource, "cli" | "file">, names?: Set<string>, fragments?: Map<string, Json>,
+) {
+  const { table, visit, imports } = commandSelection(file, names);
   if (fragments) for (const fragment of fragments.values()) visit(fragment);
   const selected = names?.size === 0 ? {} : table(cli, true);
   if (!object(selected)) throw new Error(file + " exports.cli：需要命令表");

@@ -3,8 +3,9 @@ import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, realpath, symlin
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
+import { sameLocation } from "@just-run/paths/location";
 import { stringify } from "yaml";
-import { asJson } from "@just-run/contracts/json";
+import { asJson, digest } from "@just-run/contracts/json";
 import { nested } from "@just-run/contracts/slots";
 import { checkSchemas } from "@just-run/schema";
 import { bindingOptions } from "@just-run/actions/read";
@@ -28,7 +29,7 @@ import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
 import { commandOrigin } from "@just-run/cli/tree";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
-import { checkDevMounts, excludedBinding, localCommands, type BindingChoices } from "./composition.ts";
+import { checkDevMounts, deliveryFragments, excludedBinding, localCommands, type BindingChoices } from "./composition.ts";
 import { documentMapper, stageResources } from "./resources.ts";
 import { removeInlinedDependencies } from "./module-entries.ts";
 import { selectPackageModules, stageModules } from "./package-modules.ts";
@@ -59,7 +60,11 @@ async function stagePackage(stage: string, sources: PackPlan["sources"]) {
   return root;
 }
 
-async function packDirectory(root: string, { packed, sources }: PackPlan, archive: string, projects: ReadonlyMap<string, Json | undefined>) {
+type PreparedManifest = { source: string; file: string; declarationDigest: string; raw?: Json };
+
+async function packDirectory(root: string, { packed, sources }: PackPlan, archive: string, { projects, fragments }: {
+  projects: readonly PreparedManifest[]; fragments: ReturnType<typeof deliveryFragments>;
+}) {
   const expected = new Set<string>();
   for (const item of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
@@ -73,25 +78,30 @@ async function packDirectory(root: string, { packed, sources }: PackPlan, archiv
     const added = [...expected].filter(path => !sources.has(path) && !declared.has(path));
     packed.files = packed.files.concat(added.sort());
   }
-  const manifest = join(root, "package.json");
-  await writeFile(manifest, JSON.stringify(packed) + "\n");
-  async function checkManifest(file: string, original: Json | undefined, onRead?: (path: string) => void) {
+  const packageFile = resolve(root, "package.json");
+  await writeFile(packageFile, JSON.stringify(packed) + "\n");
+  async function checkManifest({ source, file, declarationDigest, raw }: PreparedManifest, onRead?: (path: string) => void) {
     try {
-      const raw = original ?? await readDocument(file);
-      expandManifest(raw, file, onRead);
-      return raw;
+      const document = raw ?? await readDocument(file);
+      const expanded = expandManifest(document, file, onRead);
+      // 引用仍能展开，不代表取到的还是制包时核对过的模块、契约和绑定。
+      if (digest(expanded) !== declarationDigest) {
+        throw new Error("交付声明已改变，请检查 package.json 或其他清单中的引用目标");
+      }
+      await fragments.check({ source, file, raw: document, onRead });
+      return document;
     } catch (cause) {
       throw projectManifestError(relative(root, file), cause);
     }
   }
   // 未改写的清单也可能引用已被移除的子项目字段。等所有项目和资源定稿后一起核对。
-  const readers = new Map<string, Json>();
-  for (const [file, original] of projects) {
+  const packageReaders: PreparedManifest[] = [];
+  for (const project of projects) {
     let readsPackage = false;
-    const raw = await checkManifest(file, original, path => {
-      if (relative(manifest, path) === "") readsPackage = true;
+    const raw = await checkManifest(project, path => {
+      if (sameLocation(packageFile, path)) readsPackage = true;
     });
-    if (readsPackage) readers.set(file, raw);
+    if (readsPackage) packageReaders.push({ ...project, raw });
   }
   const result = await packFiles(root, archive);
   if (result.name !== packed.name || result.version !== packed.version) throw new Error(root + "：打包后名称或版本不一致");
@@ -102,9 +112,9 @@ async function packDirectory(root: string, { packed, sources }: PackPlan, archiv
     if (!expected.has(path)) throw new Error(result.name + "：pnpm 收录了交付目录外的文件 " + path);
   }
   // pnpm 会重写包根清单，--json 只报告路径。仅当它是 JR 数据输入时，按归档原文复核相关项目。
-  if (readers.size) {
-    await writeFile(manifest, await readPackedManifestBytes(archive));
-    for (const [file, raw] of readers) await checkManifest(file, raw);
+  if (packageReaders.length) {
+    await writeFile(packageFile, await readPackedManifestBytes(archive));
+    for (const project of packageReaders) await checkManifest(project);
   }
 }
 
@@ -507,9 +517,10 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     return { paths, sources: resources.sources };
   }
 
-  // 只复用未改写的原文。改写稿等依赖和资源定稿后逐份读回，不同时保留所有解析树。
-  const projects = new Map<string, Json | undefined>();
-  const commandChecks = new Map<string, (target: string, mounted: boolean) => Promise<string>>();
+  const projects: PreparedManifest[] = [];
+  const fragments = deliveryFragments();
+  type CommandCheck = (target: string, mounted: boolean) => Promise<string>;
+  const commandChecks = new Map<string, CommandCheck | undefined>();
   function entryNames(kind: "cli" | "actions", value: unknown) {
     if (isStringArray(value)) {
       const names = new Set(value);
@@ -518,8 +529,9 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     throw new Error("entries." + kind + "：需要不重复的入口名数组");
   }
   async function prepare(file: string) {
-    if (projects.has(file)) return;
-    projects.set(file, undefined);
+    // 递归前登记项目，绑定准备完毕后才能检查挂载到它的命令。
+    if (commandChecks.has(file)) return;
+    commandChecks.set(file, undefined);
     const primary = file === join(root, "jr.yaml");
     const author = authorFile(file);
     const original = primary && authorManifest ? authorManifest : await readAll(author);
@@ -574,6 +586,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       rewrite = true;
     } else checkDevMounts(original, choices);
     const folder = dirname(file);
+    const locals = new Map<string, string>();
     // 只在检查时把包引用定位到作者安装的直接依赖，不将绝对路径写回交付声明。
     for (const [alias, ref] of Object.entries(refs)) {
       if (isPackageRef(ref)) {
@@ -582,10 +595,13 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
         dependency(ref.package);
         const found = await packageSource(definition, alias, ref);
         if (found) refs[alias] = found.file;
-      }
-      else if (typeof ref === "string") await prepare(await included(folder, ref));
-      else throw new Error(author + " plugins." + alias + "：插件包需要包内清单或 package 依赖");
+      } else if (typeof ref === "string") {
+        const child = await included(folder, ref);
+        await prepare(child);
+        locals.set(alias, authorFile(child));
+      } else throw new Error(author + " plugins." + alias + "：插件包需要包内清单或 package 依赖");
     }
+    fragments.add({ file: author, cli: definition.cli }, locals);
     let docs: ReturnType<typeof documentMapper> | undefined;
     if (doc.resources !== undefined) {
       // 交付副本只列实际文件。即使 pnpm 自动收录 README，也不能把它误认为声明的映射。
@@ -689,7 +705,9 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
         throw projectManifestError(author, cause);
       }
       await writeFile(file, content);
-    } else projects.set(file, raw);
+    }
+    // 保留已验证的交付声明摘要，不保留展开树。只复用未改写的原文。
+    projects.push({ source: author, file, declarationDigest: digest(doc), raw: rewrite ? undefined : raw });
   }
   if (authorManifest) await prepare(await included(root, "jr.yaml"));
   else {
@@ -700,6 +718,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     if (await regularFile(join(root, "jr.yaml"))) await unlink(join(root, "jr.yaml"));
   }
   commandChecks.clear();
+  await fragments.capture();
   const library = await stageModules({
     directory: base, root, stage, ...moduleSelection, options, included, packed,
     inline: externals && (async source => (await prepareModule(source)).path),
@@ -715,7 +734,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   for (const id of packages) await resolvePackage(manifest, id, tables);
   if (externals !== undefined) await unlink(stagedModules);
   if (inlined.size) removeInlinedDependencies(packed, id => inlined.has(id));
-  await packDirectory(root, plan, archive, projects);
+  await packDirectory(root, plan, archive, { projects, fragments });
   await mkdir(dir, { recursive: true });
   await copyFile(archive, file, constants.COPYFILE_EXCL);
   return { name, version, file, entries: deliveredEntries,

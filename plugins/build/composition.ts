@@ -18,6 +18,8 @@ import { commandTarget, type CommandTree } from "@just-run/cli/mounts";
 import { commandPath } from "@just-run/cli/syntax";
 import { callCommand } from "@just-run/cli/context";
 
+export { deliveryFragments } from "./fragments.ts";
+
 export type EntryKind = "cli" | "actions";
 type Candidate = {
   spec: Record<string, unknown>; at: string; owner: FullManifest; alias?: string; name: string;

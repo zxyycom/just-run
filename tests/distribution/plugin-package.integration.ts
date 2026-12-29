@@ -3,11 +3,11 @@ import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isStringArray, object } from "../../plugins/contracts/model.ts";
-import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
+import { isStringArray, object, type Json } from "../../plugins/contracts/model.ts";
+import { readPackedManifestBytes, runPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr packages-"));
 const at = (path: string) => join(lab.path, path);
@@ -163,37 +163,118 @@ await put("probe/jr.yaml", "resources: [./lib/]\nexports: {cli: {review: {call: 
 assert.throws(() => global("probe", "pack", "lib/out/fixture.tgz"), { status: 1, stderr: /资源目录包含输出目录/ });
 assert(!existsSync(at("probe/lib/out")));
 
-// 子项目移除作者命令时会展开声明，同时还要为片段挂载保留 defs。
-function rejectPack(stderr: RegExp) {
-  assert.throws(() => global("probe", "pack", "../unreadable.tgz"), { status: 1, stderr });
-  assert(!existsSync(at("unreadable.tgz")));
+// 在隔离环境中加载构建动作，清单改写的对照不必逐次启动 CLI。
+const { artifact } = await import("@just-run/build/artifact");
+const { readAll } = await import("@just-run/declarations/manifest");
+const out = at("probe.tgz");
+async function rejectPack(reason: RegExp) {
+  await assert.rejects(artifact({ target: "pack", directory: at("probe"), out }), reason);
+  await assert.rejects(lstat(out), { code: "ENOENT" });
 }
+
+// 子项目移除作者命令时会展开声明，同时还要为片段挂载保留 defs。
+await put("probe/package.json", { name: "probe", version: "1.0.0", files: ["jr.yaml", "lib/child.yaml", "lib/pass.yaml"] });
 await put("probe/lib/pass.yaml", "run: {$input: {}}");
 const actions = { pass: "./lib/pass.yaml" };
-const plugins = { child: "./lib/jr.yaml" };
+const plugins = { child: "./lib/child.yaml" };
 const commands = { check: "./pass.yaml" };
 await put("probe/jr.yaml", { plugins, exports: { actions } });
-await put("probe/lib/jr.yaml", { commands, defs: { label: "文".repeat(180_000) }, description: "$/defs/label" });
-rejectPack(/lib[\\/]jr\.yaml.*包内清单生成失败.*1 MiB/);
-// 文本仅约 29 KB。每个数组元素的路径都含长键，改写后还要检查不再被引用的 defs.data。
-await put("probe/lib/jr.yaml", {
+await put("probe/lib/child.yaml", { commands, defs: { label: "文".repeat(175_000) }, description: "$/defs/label" });
+await rejectPack(/lib[\\/]child\.yaml.*包内清单.*1 MiB/);
+// 每个数组元素的路径都含长键，改写后还要检查不再被引用的 defs.data。
+await put("probe/lib/child.yaml", {
   defs: { data: { ["x".repeat(6_400)]: Array(1_000).fill(0) } },
   $merge: [{ $ref: "#/defs/data" }, { commands }],
 });
-rejectPack(/lib[\\/]jr\.yaml.*包内清单生成失败.*清单展开超限/);
+await rejectPack(/lib[\\/]child\.yaml.*包内清单.*清单展开超限/);
 
 // 根清单没有改写，但子清单已经移除了根动作引用的字段。
-await put("probe/lib/jr.yaml", { commands });
-await put("probe/jr.yaml", { plugins, exports: { actions: { pass: "./lib/jr.yaml#/commands/check" } } });
-rejectPack(/jr\.yaml.*包内清单生成失败.*lib[\\/]jr\.yaml.*引用不存在.*#\/commands\/check/);
+await put("probe/lib/child.yaml", { commands });
+await put("probe/jr.yaml", { plugins, exports: { actions: { pass: "./lib/child.yaml#/commands/check" } } });
+assert.equal((await readAll(at("probe/jr.yaml"))).actions.pass, actions.pass);
+await rejectPack(/jr\.yaml.*包内清单.*lib[\\/]child\.yaml.*引用不存在.*#\/commands\/check/);
 
-// 只有 pnpm 归档后的 package.json 超过 1 MiB。改写后仅未用的 defs.v 仍间接读取它。
+// 64 层数组只需 8192 个数，pnpm 逐层缩进后就超过 1 MiB。
+let metadata: Json = Array<number>(8192).fill(0);
+for (let depth = 1; depth < 64; depth++) metadata = [metadata];
 await put("probe/package.json", {
-  name: "probe", version: "1.0.0", files: ["jr.yaml", "sub.yaml", "lib/pass.yaml", "lib/meta.json"],
-  metadata: Array(70_000).fill("abcdefgh"),
+  name: "probe", version: "1.0.0", files: ["jr.yaml", "sub.yaml", "lib/pass.yaml", "lib/meta.json"], metadata,
+  request: "./lib/pass.yaml",
 });
-await put("probe/jr.yaml", { plugins: { child: "./sub.yaml" }, exports: { actions } });
 await put("probe/lib/meta.json", { v: "../package.json#/version" });
-await put("probe/sub.yaml", { commands: { check: "./lib/pass.yaml" }, defs: { v: "./lib/meta.json#/v" }, version: "$/defs/v" });
-rejectPack(/sub\.yaml.*包内清单生成失败.*meta\.json#\/v.*package\.json.*数据文件读取超限/);
+// 正文只取片段的说明，只有按命令挂载时才会读到包清单。归档重排后仍须复核这次读取。
+await put("probe/jr.yaml", { plugins: { child: "./sub.yaml" }, exports: { cli: { tool: "child#/defs/run" } } });
+await put("probe/sub.yaml", {
+  description: "$/defs/run/description", defs: { run: { description: "示例", call: "./package.json#/request" } },
+});
+await rejectPack(/sub\.yaml.*package\.json.*数据文件读取超限/);
+
+await put("probe/jr.yaml", { plugins: { child: "./sub.yaml" }, exports: { actions } });
+const sub = { commands: { check: "./lib/pass.yaml" }, version: "1.0.0" };
+// 改写后仅未用的 defs.v 仍间接读取包清单。作者目录可读，归档原文不可用作 JR 数据。
+await put("probe/sub.yaml", { ...sub, defs: { v: "./lib/meta.json#/v" }, version: "$/defs/v" });
+assert.equal((await readAll(at("probe/sub.yaml"))).version, sub.version);
+assert.throws(() => global("probe", "pack", out), {
+  status: 1, stderr: /sub\.yaml.*包内清单.*meta\.json#\/v.*package\.json.*数据文件读取超限/,
+});
+await assert.rejects(lstat(out), { code: "ENOENT" });
+// 同一条命令、同一份包元数据，只把间接引用换成直接声明，核对实际归档的大小。
+await put("probe/sub.yaml", sub);
+global("probe", "pack", out);
+assert((await readPackedManifestBytes(out)).byteLength > 1024 * 1024);
+
+// 选取 Node 根入口会把 exports 从路径改为子路径表。分别让动作和挂载命令读取这个指针。
+const { runRequest } = await import("../../plugins/local/requests.ts");
+const { commandTree } = await import("@just-run/declarations/discovery");
+const { runStructuredCommand } = await import("../../plugins/local/command.ts");
+const selection = {
+  target: "pack", directory: at("selection"), out: at("selection.tgz"),
+  entries: { actions: ["run"], cli: ["tool"], modules: ["."] },
+};
+await mkdir(selection.directory);
+await put("selection/package.json", { name: "selection", version: "1.0.0", exports: "./pass.mjs", main: "./pass.mjs" });
+await put("selection/run.yaml", "run: {$child.pass: {}}");
+await put("selection/pass.mjs", 'export default () => "passed";');
+await put("invoke.yaml", "run: {$run: {}}");
+const invokeRun = (directory: string) => runRequest(at("invoke.yaml"), join(directory, "jr.yaml"), {});
+const mountTool = (tool: string) => put("selection/jr.yaml", {
+  plugins: { child: "./sub.yaml" }, exports: { actions: { run: "./run.yaml" }, cli: { tool } },
+});
+const declarePass = (module: string) => put("selection/sub.yaml", {
+  exports: { actions: { pass: { module } } },
+  defs: { snippet: { call: "./package.json#/exports" }, stable: { call: "./package.json#/main" } },
+});
+async function checkTool(directory: string) {
+  const tool = await commandTree(await readAll(join(directory, "jr.yaml")), "tool");
+  const result = await runStructuredCommand(tool, []);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stdout, "passed");
+}
+await mountTool("child#/defs/stable");
+await declarePass("./package.json#/exports");
+assert.equal(await invokeRun(selection.directory), "passed");
+await assert.rejects(artifact(selection), error => {
+  assert(error instanceof Error);
+  assert.match(error.message, /sub\.yaml.*包内清单/);
+  assert.match(error.message, /声明|引用/);
+  assert.match(error.message, /改变|变化|变更|不一致/);
+  return true;
+});
+await assert.rejects(lstat(selection.out), { code: "ENOENT" });
+
+// 动作和清单正文都保持有效，只有单独挂载的片段会把对象当作 call。
+await declarePass("./package.json#/main");
+await mountTool("child#/defs/snippet");
+await checkTool(selection.directory);
+await assert.rejects(artifact(selection), { message: /sub\.yaml|defs[./]snippet/ });
+await assert.rejects(lstat(selection.out), { code: "ENOENT" });
+
+// 保留未挂载的 snippet，改挂仍指向同一模块的 stable。移走源码后调用两个公开入口。
+await mountTool("child#/defs/stable");
+await artifact(selection);
+await rename(selection.directory, at("retired-selection"));
+await mkdir(at("unpacked"));
+execFileSync("tar", ["-xzf", selection.out, "-C", at("unpacked")], { timeout: 15_000, windowsHide: true });
+assert.equal(await invokeRun(at("unpacked/package")), "passed");
+await checkTool(at("unpacked/package"));
 console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、命令读取管道与缺件诊断通过。");

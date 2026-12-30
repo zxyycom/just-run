@@ -2,8 +2,6 @@
 
 先选一个真实任务：读者拿到了哪些文件，要完成什么操作，怎样确认结果？用 [AI-Ready Docs](../../.agents/skills/ai-ready-docs/SKILL.md) 审阅正文，再从读者拿到的入口[核对安装结果](#核对安装结果)。
 
-验证读者自己能否找到下一步时，先做[角色试用](../testing/strategy.md#角色试用)。下方的核对步骤供维护者复验，提前交给试用者会泄露路径。
-
 ## 选择正文位置
 
 [谁定义行为，谁维护正文](../records/decisions/261226-document-behavior-with-its-owner.md)。判断归属时看谁决定使用方可以依赖的结果。
@@ -42,6 +40,8 @@ JR 主线维护的[每个核心插件](../records/decisions/261227-describe-ever
 例如[核对服务回执](../../plugins/service/docs/requests/batches.md#根据回执继续)必须能判断下一步是否可以重新提交；搭建演练环境的完整文件只在试跑时需要。
 
 ## 审阅长度与阅读路径
+
+用[角色试用](../testing/strategy.md#角色试用)观察读者从哪里找到下一步。维护者另按[安装检查](#核对安装结果)复跑文档中的操作，核对随版材料和示例结果。
 
 运行 `bun run docs` 查看全仓概况。[仓库脚本](../../scripts/docs.ts)给出结构提示，断链和锚点由 [`bun run gate`](../testing/strategy.md#选择检查) 检查。
 

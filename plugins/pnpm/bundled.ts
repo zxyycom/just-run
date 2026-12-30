@@ -3,14 +3,14 @@ import { hash } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtempDisposable, readFile, rmdir, stat, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { absent, checkDirectory, checkPackageName, regularFile } from "@just-run/paths";
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
 import { readText, replace } from "@just-run/paths/text";
 import { object, text, type Json } from "@just-run/contracts/values";
-import type { packageLocation } from "./state.ts";
+import { memberKey, type packageLocation } from "./workspace.ts";
 
 type Bundle = { name: string; version: string; directory: string };
 type PackageLocation = Awaited<ReturnType<typeof packageLocation>>;
@@ -159,7 +159,7 @@ export async function prepareBundled(
   const lockText = await readText(join(location.root, "pnpm-lock.yaml"));
   const lock: unknown = lockText === undefined ? {} : parse(lockText);
   const locked = object(lock) && object(lock.packages) ? Object.keys(lock.packages) : [];
-  const member = relative(location.root, location.directory).split(sep).join("/") || ".";
+  const member = memberKey(location.root, location.directory);
   const importerLock = object(lock) && object(lock.importers) ? lock.importers[member] : undefined;
   const candidates = bundles.filter(bundle => !locked.some(key => key === bundle.name + "@" + bundle.version
     || key.startsWith(bundle.name + "@" + bundle.version + "(")));

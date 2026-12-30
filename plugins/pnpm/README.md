@@ -1,6 +1,37 @@
 # 为 Node 项目准备包依赖
 
-要在程序里让 pnpm 先准备依赖，再检查实际安装结果，用 [`withPnpm`](#什么时候会写入)。要交付自己的包，见[制包与核对文件](#制包与核对文件)。想把工具接入 `jr.yaml`，用[管理命令或动作](../install/README.md)协调包依赖和 JR 别名。
+要离线查明项目要求哪一版包，先[读取直接依赖](#读取直接依赖)。要让 pnpm 准备依赖并检查实际安装结果，用 [`withPnpm`](#什么时候会写入)。要交付自己的包，见[制包与核对文件](#制包与核对文件)。想把工具接入 `jr.yaml`，用[管理命令或动作](../install/README.md)协调包依赖和 JR 别名。
+
+## 读取直接依赖
+
+按[源码入口准备](../../docs/development/setup.md#单独消费源码入口)链接本包及其依赖。用 Node.js 24.18+ 在消费方运行，传入要查的项目目录和包名：
+
+```js
+import { createRequirements } from "@just-run/pnpm/requirements";
+
+const read = createRequirements();
+const result = await read(process.cwd(), "just-run");
+console.log(result.kind, result.manifest);
+if (result.kind === "locked") console.log(result.lock, result.version, result.integrity);
+```
+
+`read(directory, name)` 只查该目录的 `package.json`，不向上借用声明。子入口同时导出 TypeScript 类型 `Requirement`。返回的 `manifest` 和 `lock` 都是绝对路径。
+
+| 结果 | 如何使用 |
+| --- | --- |
+| `absent` | 缺少清单，或 `dependencies` 和 `devDependencies` 都没直接声明该包。到此不查锁。 |
+| `unlocked` | 有直接声明，确认适用的锁不存在。用 `group` 和 `specifier` 查看依赖组和非空 SemVer 版本或范围。 |
+| `locked` | 除声明外，还返回锁位置、精确 `version`、原包的 SHA-512 `integrity` 和锁能证明的 `source`。没有来源字段时，调用方须另行限定受信来源。 |
+| 抛错 | 按错误位置核对文件权限、重复声明、工作区归属和锁内容。缺成员、规格不同或不支持的解析不能当作无锁；用 pnpm 同步后重新读取。 |
+
+支持 pnpm 11.9.0 的 `lockfileVersion: '9.0'`，独立项目或默认共享锁。工作区按 `pnpm-workspace.yaml` 的 `packages` 核对成员；根键是 `.`，成员键是用 `/` 分隔的相对路径。
+只核对目标依赖的组、规格、成员解析和对应的 `packages`、`snapshots` 条目：
+
+- 普通版本须满足声明。锁明确提供无凭据、无查询参数的 HTTPS 原包地址时，`source` 取该地址。
+- 本地 `file:` 仅支持已锁定的 `.tgz` 和 `.tar.gz`。声明相对成员目录，锁中解析和原包地址相对锁目录，三者须指向同一位置。`source` 是 `file:` 加绝对路径，不要求原包仍在。
+- 不解析目录链接、别名、带同伴依赖后缀的版本或分支锁。不运行 pnpm、项目代码或钩子，不检查安装目录，也不授予制品信任。
+
+一次批量预览共用一个 `read`，每个锁路径只读取和解析一次，包括并发查询。读取器不加锁，不能防止外部改写。下次启动、确认或重验时重新调用 `createRequirements()`。
 
 ## 安装前核对本地包
 

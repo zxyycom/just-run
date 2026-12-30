@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./pnpm.ts"
+    ".": "./pnpm.ts",
+    "./requirements": "./requirements.ts"
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts",

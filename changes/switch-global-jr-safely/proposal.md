@@ -1,37 +1,35 @@
 # Proposal
 
-本计划对应 [#22](https://github.com/zxyycom/just-run/issues/22)：先看清全局 JR 切换会影响谁，再按确认范围切换或退回。
+[#22](https://github.com/zxyycom/just-run/issues/22) 的实施计划：受管切换与回退只更新部署的 `default.json`。
 
 ## Why
 
-终端默认版、短命令执行的文件和具名实例下次启动的宿主可以不同。[换源](../../plugins/install/docs/releases.md#更换发行源)若先移除旧绑定，再启用新版，后一步失败时只改回默认值救不回旧命令。
+同一部署可以服务多个 Home。用户要换默认 JR，既要知道哪些调用会跟随，也要保留各自的插件、链接和服务。把换绑和迁移放进切换，会让旧入口和全局查询看到不同版本；退回默认值也无法恢复这些改动。
 
 ## Outcome
 
-用户能离线比较指定环境和项目的实际去向，只换默认指针，或另行确认迁移旧入口、换绑全局发行版。中断后能从独立入口核实并恢复，成功后能主动回退；证据不足时保留现场并指出差异。
+用户能离线预览指定项目和 Home 的选版差异，确认后切到已加入的受信安装，或重新确认退回上一个默认身份。中断后可从独立的 `jr-admin status` 核对实际结果。
 
 ## Scope
 
 ### Intended Change
 
-- 沿用[受管选版](../../docs/records/decisions/261230-select-trusted-jr-before-launch.md)和[按影响切换](../../docs/records/decisions/261230-switch-global-jr-by-affected-state.md)。由 `select-project-jr`（#21）提供受信安装、稳定双入口、独立管理入口和只读选择。准备、加入可选集合与切换默认分别确认。
-- #22 负责预检、确认、指针发布和回退。仅显式选择的全局别名、声明、锁及已部署链接进入多项变更。
-  复用 `bind-global-command-entry` 的全局入口生成规则和 `preserve-global-link-ownership` 的目标与撤销保护，另判旧协议能否迁移。
-- 不改项目依赖、PATH、外部脚本或安装目录内容，不启停服务、迁移状态或重绑任务。
+- 按[只切默认引用的决策](../../docs/records/decisions/261230-switch-only-default-jr.md)收缩 #22。保留预览、确认、单文件发布及一步回退，删除联合迁移专用的实验屏障、事务日志和状态字段。
+- 沿用 [#21 的受管选版](../../docs/records/decisions/261230-select-trusted-jr-before-launch.md)。准备、试用、加入与切换分开；保留首次加入中断后的续办。
+- Home、插件绑定、命令链接和服务由各自入口管理。不新增整套环境切换或迁移命令，不接管旧链接、修改项目依赖或启停服务。
 
 ### Resulting Impacts
 
-默认值影响共用部署的各个 Home；绑定变更还可能影响其他命令、动作及实例。安装管理须协调实际重叠的读写、启动和恢复，保护未选项、在途调用和原单，保留仍需使用的旧件。普通启动只核对所需状态。
+项目和 Home 参数限定预览范围，不能把默认值限定在这些目录内。共用部署的其他调用也可能换版。管理输出、使用说明和测试须区分默认引用、可选集合与独立管理的资源。
 
 ## Success Criteria
 
-1. 预检、取消和无差异操作零写入。逐项列出前后身份、提供方、移除、冲突、未知、未评估范围和恢复前提；快照变化或不确定时不出具有效确认。
-2. 固定可选集合，只换指针后，项目锁定版和范围选择不变，无要求者、受管全局入口及接到它的短命令跟随。无 pnpm 调用或链接重写；回退不撤销集合变化。
-3. 明确换绑时只改已确认项。归属可证但分派不明的链接不自动迁移；下次服务来源变化而缺授权、兼容或隔离证据时，整组在生效前停止。
-4. 交错读写与中断后，参与者只取到完整旧态、新态或明确阻断。恢复和主动回退不覆盖外来改动，恢复旧值也使旧确认失效。新终端实测与预检相符。
+1. 预览、取消和无差异操作零写入。报告前后宿主、提供方、冲突、未知、未评估范围和拟写文件；确认时若凭据、输入或修订不符，拒绝发布。
+2. 切换和回退只替换 `default.json`，保留旧安装和一步前值，回到旧身份也生成新修订。集合、声明、锁和链接原文不变；服务启动来源不变。
+3. 固定集合时，锁定和范围项目保持选版；无宿主要求的项目、受管全局入口及显式跟随链接随默认值变化。回退不撤销加入。首装续办只补发集合。
+4. 启动、预览、发布和核查均不依赖实验事务；`status` 不再输出 `pending`、`transaction`，仍报告安装核验结果和错误。
 
 ## Affected Owners
 
-- [Launcher](../../plugins/launcher/README.md)、[Manager](../../plugins/manager/README.md)：受管入口交接、管理操作与诊断。
-- [Install](../../plugins/install/README.md)、[Sources](../../plugins/sources/cache.ts)、[Paths](../../plugins/paths/file-lock.ts)、[pnpm](../../plugins/pnpm/README.md)：安装写入、绑定读取、互斥、链接与恢复。
-- [具名实例](../../plugins/service/docs/operations/instances.md)、[状态恢复](../../plugins/service/docs/operations/recovery.md)、[宿主兼容](../../docs/composition/manifest.md#核对-jr-宿主版本)和[入口验收](../../docs/testing/entrypoints.md)：核对启动来源、使用边界和实测证据。
+- [Launcher](../../plugins/launcher/docs/managed.md) 与 [Paths](../../plugins/paths/package.json)：管理协议、分派、部署互斥和实验代码清理。
+- [安装与链接](../../plugins/install/docs/commands.md)、[具名实例](../../plugins/service/docs/operations/instances.md)：核对独立管理边界；[受管入口专项](../../docs/testing/entrypoints.md#核对受管入口)承接回归。

@@ -3,7 +3,7 @@
 2026-12-30，Linux x86_64，Node.js v26.8.2。基线 `8bb439c` 的安装路径存在可重复的交错：
 发行直链已运行第 2 版，[全局绑定](../../../plugins/sources/cache.ts)仍返回第 1 版。
 仅锁部署或持久记录写入次序无法保护旧 JR、直连脚本和外部编辑器。
-按[切换决策](../decisions/261230-switch-global-jr-by-affected-state.md)，这些访问不能隔离时，多项变更应在写入前停止。
+[受管切换](../decisions/261230-switch-only-default-jr.md)只更新默认引用。下述窗口发生在安装管理的多项写入中。
 
 ## 如何复现原窗口
 
@@ -37,27 +37,19 @@
 第四组在 `unlink` 中途重新建立了链接，下一次显式 `link` 因 `EEXIST` 退出 1，证明插入的写入确实可见。
 随后 `remove` 撤链时再插入 `link`，两个操作都退出 0。最终声明和锁都不再含该绑定，直接运行链接仍输出 2。
 
-## 要覆盖哪些入口
+## 为什么只切换默认引用
 
-- [changeLinks](../../../plugins/install/install.ts) 的撤销栈属于当前进程；
-  [saveState](../../../plugins/install/state.ts) 比较原文后分次替换。
-  保护应从实际全局目标判定后、读取原态前开始，覆盖链接操作和最后发布，CLI、动作和直接调用共用。
-- [路径锁](../../../plugins/paths/file-lock.ts) 对同一规范名的参与者有效，退出即释放。
-  部署侧先锁 `catalog.json`；[作用域互斥](../../../plugins/paths/transaction.ts)再依次锁 Home 的 `.jr-switch-pending`、
-  [pnpm 工作区](../../../plugins/pnpm/pnpm.ts)的 `package.json` 和受影响实例的配置路径加 `.start`。
-  同组规范化、去重、排序；冲突退出。已持同名锁时不能二次取锁。
-- [全局查询](../../../plugins/manager/discovery.ts)、[命令选源](../../../plugins/manager/dispatch.ts)与
-  [动作加载](../../../plugins/local/requests.ts)可能分开读清单和锁。
-  在形成完整输入前后用[只读屏障](../../../plugins/paths/isolation.ts)检查标记和修订，变化即丢弃；
-  分派后仍读全局绑定的宿主须在初始化业务模块前复核交接时的修订。检查不能延后到执行完业务。
-- [实例启动](../../../plugins/service/client.ts)已持启动锁时，[解析全局宿主](../../../plugins/service/instances.ts)只复核读屏障，不能反向等待 Home。
-  若来源可能变化，缺少逐实例授权、停写与兼容证据时整体阻断。旧直链可绕过所有 JR 读取函数，仍需另证隔离。
+[安装时的撤销](../../../plugins/install/install.ts)只能撤销当前进程记录的步骤。
+[保存安装状态](../../../plugins/install/state.ts)分别发布声明和锁，直链又是独立文件。
+[路径锁](../../../plugins/paths/file-lock.ts)只能协调使用同一规范路径的参与者，直接执行旧脚本的进程不会先取锁。
 
-## 持久协调的实测范围
+受管入口可以在几份已准备好的宿主中选一个。切换只发布新的默认引用，保留原安装，已经选中旧版的调用可以继续。
+若要处理安装时的交错，应在安装管理的读写入口重放上面的实验，包括直链和并发写入。
 
-在仓库根运行 `node --test tests/installation/managed-transaction.test.ts`。
-[用例](../../../tests/installation/managed-transaction.test.ts)独占临时根，以两个 Home、一个部署和合成文件验证
-[协调层](../../../plugins/launcher/managed/transaction.ts)，不依赖当前默认版或全局命令树。
+## 历史实验：独占目录中的恢复
+
+实验保存在 Git 提交 `908eda1`。在该版本仓库根运行 `node --test tests/installation/managed-transaction.test.ts`。
+用例独占临时根，以两个 Home、一个部署和合成文件验证故障恢复。
 
 - 无隔离提供者、锁冲突、授权变化或同内容换文件时拒绝提交。跨提交读取或交接旧修订时拒绝消费。
   主动回退另作预检，恢复原文、模式和缺失项；成功后再编辑会阻断回退。
@@ -67,4 +59,4 @@
   另一用例在锁发布后退出，再用同内容新文件替换声明，恢复两次都保留外来文件和标记。
 - 临时根内的隔离由测试方提供。仅验证 Linux 本地同设备上的文件和目录同步、改名及硬链接操作与进程退出。
   未模拟断电、网络文件系统、挂载别名、Windows、旧版进程、真实实例竞争或共享 pnpm 工作区改写。
-  正常部署尚无能跨进程退出排除外来访问的隔离提供者；这些结果不足以开放换源、迁移或写入式恢复。
+  这些结果只能说明独占目录内可以恢复文件，不能证明旧直链与查询在写入过程中始终看到同一版。

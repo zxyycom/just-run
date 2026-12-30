@@ -115,9 +115,10 @@
       "261228-prepare-publishable-node-projects": "sha256:0c44edb0d4a2ce2c09e9e985557fd7e4aa2659cd7c513c1d0216d44323e87c66",
       "261229-apply-document-limits-by-purpose": "sha256:d08a226892b09a9d6c3eb7cb05c857e56675918bc08441fbe3ee309fa6e51ac4",
       "261229-compose-settings-with-an-executor": "sha256:1280d9a2ea9ea4eb8b301282160f23e5142be1a57c6ab453a7d5d9d64207c013",
-      "261230-bind-links-to-global-dispatch": "sha256:c42327b42915a1c7918733acd5f44dc2d7850711be0336be43e5aa1565acaa56",
+      "261230-bind-links-to-global-dispatch": "sha256:15638a8662d22f62338e1ad83b49ed6133bec5167d0e4a95e88aa62056c7b25d",
       "261230-select-trusted-jr-before-launch": "sha256:ce895a9045e480dcabbc8ba651a8c08f1b1e90d67fbe432cc2f3087cbd740b41",
-      "261230-switch-global-jr-by-affected-state": "sha256:02e9de175fd67f6a9559b5b9f8c6767aaeeeea0f65ba6b5c04ed4b92b9a9faa1",
+      "261230-switch-global-jr-by-affected-state": "sha256:210ff10c8f1cf3a67e08c95506e8ae6c5e77f07730de8cd99c62e345f8ff8d63",
+      "261230-switch-only-default-jr": "sha256:d8de9e74de56fbb5dd8de72245c329198a0b474726dde7434b29cf1fdf845304",
       "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -2058,9 +2059,9 @@
     },
     "261230-switch-global-jr-by-affected-state": {
       "name": "switch-global-jr-by-affected-state",
-      "sourcePath": "261230-switch-global-jr-by-affected-state.md",
+      "sourcePath": "archive/261230-switch-global-jr-by-affected-state.md",
       "title": "按实际改动范围切换和恢复全局宿主",
-      "status": "active",
+      "status": "archived",
       "alignment": "unaligned",
       "createdAt": "2026-12-30T05:46:15Z",
       "purpose": "在同一入口切换默认版本，失败或主动回退时恢复原有调用",
@@ -2072,6 +2073,29 @@
         "recovery"
       ],
       "relations": []
+    },
+    "261230-switch-only-default-jr": {
+      "name": "switch-only-default-jr",
+      "sourcePath": "261230-switch-only-default-jr.md",
+      "title": "受管 JR 切换和回退只更新默认引用",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-30T07:45:59Z",
+      "purpose": "在共用入口切换默认版本，保留各项目、全局环境和共享服务的独立选择",
+      "background": "多版 JR 可以并存，联合改写全局绑定和短命令会让旧入口与查询看到不同版本",
+      "decision": "预览并确认后只替换默认引用，回退发布新修订；插件、链接和服务由各自的管理入口维护",
+      "tags": [
+        "environments",
+        "launcher",
+        "recovery"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261230-switch-global-jr-by-affected-state",
+          "summary": "保留预览和默认引用回退，将全局换绑、链接迁移与服务更新移出版本切换"
+        }
+      ]
     },
     "261230-verify-global-install-targets": {
       "name": "verify-global-install-targets",

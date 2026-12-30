@@ -1,7 +1,7 @@
 ---
 title: 按实际改动范围切换和恢复全局宿主
 id: 261230-switch-global-jr-by-affected-state
-status: active
+status: archived
 alignment: unaligned
 createdAt: 2026-12-30T05:46:15Z
 purpose: 在同一入口切换默认版本，失败或主动回退时恢复原有调用
@@ -20,14 +20,14 @@ relations: []
 
 ## 背景
 
-[短命令对照](../investigations/261230-dispatch-installed-jr.md)里，新版可以执行全局命令，旧链接仍启动创建时的 JR。
+[短命令对照](../../investigations/261230-dispatch-installed-jr.md)里，新版可以执行全局命令，旧链接仍启动创建时的 JR。
 只看默认版本发现不了这个差异。反过来，为切换默认版而重装整个环境，会改动原本可以保留的绑定、锁和用户文件。
-[安装管理](../../../plugins/install/docs/commands.md)把启用与链接分开，一次操作的撤销也覆盖不了随后另一项操作的失败。
+[安装管理](../../../../plugins/install/docs/commands.md)把启用与链接分开，一次操作的撤销也覆盖不了随后另一项操作的失败。
 
 ## 决策
 
-- 采用: 在旧安装旁准备候选。按[受管入口的选择规则](261230-select-trusted-jr-before-launch.md)只读比较指定项目和全局环境的实际去向，区分新增可选版本与改默认值的影响。展示冲突、未知、移除及恢复前提，确认后复核现场。
+- 采用: 在旧安装旁准备候选。按[受管入口的选择规则](../261230-select-trusted-jr-before-launch.md)只读比较指定项目和全局环境的实际去向，区分新增可选版本与改默认值的影响。展示冲突、未知、移除及恢复前提，确认后复核现场。
 - 默认只切换稳定入口读取的一个引用，保留前值和旧安装。源码与包的短命令要跟随默认时，显式接到稳定的全局入口。固定链接和直达制品的入口按各自归属保留。
 - 只有明确选择换绑或迁移链接时，才把相应声明、锁、链接纳入同一次变更。多项变更先保存新旧内容与身份。受影响的读写方在变更结束前共用持久的未完成标记，防止中断后读到混合状态。
 - 恢复入口独立于默认版、待换链接和全局命令树。失败恢复和主动回退都只还原能证明仍属本次变更的内容，遇到其他写入则保留差异和恢复材料。恢复旧目标也用新修订，防止旧确认重新生效。
-- 保持[共享宿主](261219-anchor-shared-host-at-global-installation.md)与终端默认选择独立。影响下次服务启动的绑定变更须另行确认，已有进程和[原单](261216-freeze-hosted-bindings-per-submission.md)保留原件。
+- 保持[共享宿主](../261219-anchor-shared-host-at-global-installation.md)与终端默认选择独立。影响下次服务启动的绑定变更须另行确认，已有进程和[原单](../261216-freeze-hosted-bindings-per-submission.md)保留原件。

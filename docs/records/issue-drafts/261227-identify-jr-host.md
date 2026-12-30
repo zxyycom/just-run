@@ -24,9 +24,11 @@
 
 ### [#22](https://github.com/zxyycom/just-run/issues/22)：切换后哪些调用会变？
 
-[按实际改动切换和恢复](../decisions/261230-switch-global-jr-by-affected-state.md)：加入候选和切换默认值分别预览和确认。切换或主动回退只换默认引用，固定入口和[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)沿用原安装。
+[切换和回退只更新默认引用](../decisions/261230-switch-only-default-jr.md)。受管全局入口、未指定宿主的项目和显式跟随的短命令使用新默认版。
+按锁或范围选版的项目、固定链接和发行直链沿用各自选择。新增候选可能改变范围项目，须单独预览和确认。
 
-[并发实测](../investigations/261230-managed-switch-isolation.md)发现旧链接已执行新版时，查询仍能读到旧绑定。独占环境的恢复测试不能证明普通部署可以隔离这些读者，换绑、旧链接迁移和改变服务来源的联合操作仍未开放。
+[安装交错实验](../investigations/261230-managed-switch-isolation.md)发现，发行直链已执行新版时，查询仍能读到旧绑定。
+因此 `switch-global-jr-safely` 将换绑和链接重建留给安装管理。[共享服务](../decisions/261219-anchor-shared-host-at-global-installation.md)沿用该 Home 的全局发行绑定。
 
 ### 切换前哪些短命令已经受影响？
 

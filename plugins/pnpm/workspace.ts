@@ -46,7 +46,11 @@ function includesMember(file: string, patterns: unknown, member: string) {
     const exclude = raw.startsWith("!") && !raw.startsWith("!(");
     const pattern = (exclude ? raw.slice(1) : raw).replaceAll("\\", "/").replace(/^\.?\/+|\/+$/g, "");
     if (matchesGlob(member, pattern)
-      || (process.platform === "win32" && matchesGlob(member.toLowerCase(), pattern.toLowerCase()))) included = !exclude;
+      || (process.platform === "win32" && matchesGlob(member.toLowerCase(), pattern.toLowerCase()))) {
+      // pnpm 从匹配集合排除成员，后面的包含规则不能把它重新加回。
+      if (exclude) return false;
+      included = true;
+    }
   }
   return included;
 }

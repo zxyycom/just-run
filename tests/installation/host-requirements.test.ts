@@ -79,8 +79,10 @@ test("有声明才核对锁归属，写入目录配置只拦写入", async t => 
   await assert.rejects(withPnpm({ directory, operation: "install" }, async () => {}), /PNPM_CONFIG.*modulesDir/);
   await put("pnpm-workspace.yaml", "packages: ['apps/*']\nsharedWorkspaceLockfile: false\n");
   await assert.rejects(createRequirements()(directory, name), /pnpm-workspace\.yaml.*sharedWorkspaceLockfile/);
-  await put("pnpm-workspace.yaml", "packages: ['apps/*', '!apps/a']\n");
-  await assert.rejects(createRequirements()(directory, name), /pnpm-workspace\.yaml.*成员/);
+  for (const packages of [["apps/*", "!apps/a"], ["!apps/a", "apps/*"]]) {
+    await put("pnpm-workspace.yaml", { packages });
+    await assert.rejects(createRequirements()(directory, name), /pnpm-workspace\.yaml.*成员/);
+  }
   await put("pnpm-workspace.yaml", "packages: ['apps/*']\n");
   await put("apps/a/pnpm-lock.yaml", ordinary);
   await assert.rejects(createRequirements()(directory, name), /pnpm-lock\.yaml.*冲突/);

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
+import fs from "node:fs/promises";
 import { readFile, readdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Call, Host, State } from "../../plugins/launcher/managed/model.ts";
@@ -130,7 +132,11 @@ test("只对最高匹配消歧，显式身份绕过坏锁和同版歧义，Home 
   await assert.rejects(select(ambiguous, { ...call, version: "0.2.7" }), /歧义/);
   await assert.rejects(select(hosts, { ...call, version: "0.2.x" }), /精确版/);
   await put("project/package.json", declaration("9.x"));
-  await assert.rejects(createSelector(dir)(hosts, call), /没有匹配/);
+  await assert.rejects(createSelector(dir)(hosts, call), (error: Error) => {
+    assert.match(error.message, /9\.x.*没有匹配/);
+    for (const host of hosts.catalog.hosts) assert(error.message.includes(host.version));
+    return true;
+  });
   await put("project/package.json", declaration(">=0.2.0 <0.2.8-rc.2"));
   assert.equal((await createSelector(dir)(ambiguous, call)).host.id, prerelease.id);
   await put("project/pnpm-lock.yaml", "broken: [");
@@ -140,6 +146,32 @@ test("只对最高匹配消歧，显式身份绕过坏锁和同版歧义，Home 
   await put("project/global/package.json", "{");
   await symlink(file("project/global"), home, "junction");
   assert.equal((await createSelector(dir)(hosts, { ...call, cwd: file("project/global") })).host.id, lower.id);
+});
+
+test("另一挂载路径命中 Home 时忽略其项目要求，设备不同则仍按项目选版", async t => {
+  const w = await projectWorkspace(t);
+  const first = await install(w, "0.2.0");
+  const second = await install(w, "0.3.0");
+  const hosts = state(first, [first, second]);
+  await w.put("mount/jr.yaml", {});
+  await w.put("mount/package.json", declaration("0.3.x"));
+  await w.put("home/jr.yaml", {});
+  const cwd = await realpath(w.file("mount"));
+  const call: Call = { bin: "jr", cwd, home: w.home };
+  const select = createSelector(await realpath(w.path));
+  const lookup = fs.stat;
+  let sameDevice = true;
+  const stub = t.mock.method(fs, "stat", async (...[dir, options]: Parameters<typeof lookup>) => {
+    if (dir !== cwd) return lookup(dir, options);
+    const info = await lookup(w.home, options);
+    if (!sameDevice) info.dev = typeof info.dev === "bigint" ? info.dev + 1n : info.dev + 1;
+    return info;
+  });
+  w.cleanup.defer(() => { stub.mock.restore(); syncBuiltinESMExports(); });
+  syncBuiltinESMExports();
+  assert.equal((await select(hosts, call)).host.id, first.id);
+  sameDevice = false;
+  assert.equal((await select(hosts, call)).host.id, second.id);
 });
 
 test("解释和失败不加载目标；实际 bin 接收标准流、业务参数和仅本次的链接授权", async t => {
@@ -172,6 +204,7 @@ test("解释和失败不加载目标；实际 bin 接收标准流、业务参数
   const expected = JSON.parse(explain.stdout);
   assert.equal(expected.entry, a.bins.jr);
   assert.equal(expected.pointer.id, b.id);
+  assert.equal(expected.defaultVersion, b.version);
   assert.equal(expected.evidence.requirement.specifier, "0.2.x");
   const preview = run("jr", "--jr-try", trial.id, "--jr-explain", ...params);
   assert.equal(preview.status, 0, preview.stderr);

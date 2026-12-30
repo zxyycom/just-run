@@ -24,7 +24,9 @@ if (result.kind === "locked") console.log(result.lock, result.version, result.in
 | `locked` | 除声明外，还返回锁位置、精确 `version`、原包的 SHA-512 `integrity` 和锁能证明的 `source`。没有来源字段时，调用方须另行限定受信来源。 |
 | 抛错 | 按错误位置核对文件权限、重复声明、工作区归属和锁内容。缺成员、规格不同或不支持的解析不能当作无锁；用 pnpm 同步后重新读取。 |
 
-支持 pnpm 11.9.0 的 `lockfileVersion: '9.0'`，独立项目或默认共享锁。工作区按 `pnpm-workspace.yaml` 的 `packages` 核对成员；根键是 `.`，成员键是用 `/` 分隔的相对路径。
+支持 pnpm 11.9.0 的 `lockfileVersion: '9.0'`，独立项目或默认共享锁。
+工作区按 `pnpm-workspace.yaml` 的 `packages` 核对成员，排除规则优先，顺序不限。根键是 `.`，成员键是用 `/` 分隔的相对路径。
+
 只核对目标依赖的组、规格、成员解析和对应的 `packages`、`snapshots` 条目：
 
 - 普通版本须满足声明。锁明确提供无凭据、无查询参数的 HTTPS 原包地址时，`source` 取该地址。

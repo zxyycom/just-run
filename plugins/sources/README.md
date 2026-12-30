@@ -4,10 +4,10 @@
 
 ## 只定位最近项目
 
-启动前从 `@just-run/sources/project` 导入 `findManifest`、`localManifest` 和 `home`，无需解析项目内容。
-`await findManifest(cwd)` 从指定目录（默认当前目录）向上找首个 `jr.yaml` 文件，返回绝对路径；只有 `package.json` 的目录不算 JR 项目。找不到时返回 `undefined`。
+从 `@just-run/sources/project` 导入 `findManifest`、`localManifest` 和 `home`。定位无需解析清单内容。
 
-找到文件后，用 `await localManifest(file, home())` 取得真实目录下的清单路径。若清单所在目录是全局根或其别名，结果为 `undefined`，到此停止，不再向上找。按次指定全局目录时，用该目录的绝对路径替代 `home()`。
+1. `await findManifest(cwd)` 从指定目录（默认当前目录）向上找首个 `jr.yaml`，返回绝对路径，找不到则返回 `undefined`。仅有 `package.json` 的目录不算 JR 项目。
+2. 找到文件后，用 `await localManifest(file, home())` 取得真实目录下的清单路径。命中全局根或其别名时返回 `undefined`，到此停止。按次指定全局目录时，用其绝对路径替代 `home()`。
 
 ## 从相对路径找到实际文件
 

@@ -60,7 +60,8 @@ export async function dispatch(dir: string, bin: Bin, args: string[]): Promise<v
   }
   const globalEntry = follow ? stableBin(dir, "global-jr") : undefined;
   if (explain) {
-    console.log(JSON.stringify({ ...choice, pointer: state?.pointer, catalogRevision: state?.catalog.revision, globalEntry }));
+    const defaultVersion = state?.catalog.hosts.find(host => host.id === state.pointer.id)?.version;
+    console.log(JSON.stringify({ ...choice, pointer: state?.pointer, defaultVersion, catalogRevision: state?.catalog.revision, globalEntry }));
     return;
   }
 

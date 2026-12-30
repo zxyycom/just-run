@@ -120,6 +120,7 @@
       "261230-serialize-global-install-writes": "sha256:caad6be301cf5e614a2be8ebf7ba6937df5c9300aec4fd140a09c6c899ca8d4d",
       "261230-switch-global-jr-by-affected-state": "sha256:210ff10c8f1cf3a67e08c95506e8ae6c5e77f07730de8cd99c62e345f8ff8d63",
       "261230-switch-only-default-jr": "sha256:d8de9e74de56fbb5dd8de72245c329198a0b474726dde7434b29cf1fdf845304",
+      "261230-try-from-the-users-starting-point": "sha256:0600d6d28147048894563be1e41c2eee786bad3e38fc86c135df4c2725871a98",
       "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -2113,6 +2114,22 @@
           "summary": "保留预览和默认引用回退，将全局换绑、链接迁移与服务更新移出版本切换"
         }
       ]
+    },
+    "261230-try-from-the-users-starting-point": {
+      "name": "try-from-the-users-starting-point",
+      "sourcePath": "261230-try-from-the-users-starting-point.md",
+      "title": "按角色能遇到的线索验收使用路径",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-30T09:23:07Z",
+      "purpose": "判断使用者凭实际交付的入口能否独立完成任务",
+      "background": "预先给出步骤会掩盖入口缺口，按文档类别禁读又会切断工具明确给出的指引",
+      "decision": "按角色起点隔离已知答案，允许沿实际指引继续，分别核对独立完成和补充条件后的结果",
+      "tags": [
+        "documentation",
+        "testing"
+      ],
+      "relations": []
     },
     "261230-verify-global-install-targets": {
       "name": "verify-global-install-targets",

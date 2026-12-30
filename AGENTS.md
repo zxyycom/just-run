@@ -27,6 +27,8 @@
 
 测试方法见[测试策略](docs/testing/strategy.md)；安装、服务与恢复验证遵守[隔离与证据](docs/testing/strategy.md#隔离与证据)。
 
+要验证使用者能否自行找到入口并完成任务时，做一次[角色试用](docs/testing/strategy.md#角色试用)。把解法和验收依据留给观察者。
+
 ## 项目知识维护
 
 - 讨论、设计、评审或实施涉及长期取舍时，先用 [Decision Records](.agents/skills/decision-records/SKILL.md) 查阅相关决策和候选。决定形成或改变时，在任务范围内自主维护记录。

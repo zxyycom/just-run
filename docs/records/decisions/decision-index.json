@@ -114,7 +114,9 @@
       "261228-check-runtime-against-active-host": "sha256:f95e794c72d16eda40a68378518fe5b0808cf44615c75abc4190776c2defe7da",
       "261228-prepare-publishable-node-projects": "sha256:0c44edb0d4a2ce2c09e9e985557fd7e4aa2659cd7c513c1d0216d44323e87c66",
       "261229-apply-document-limits-by-purpose": "sha256:d08a226892b09a9d6c3eb7cb05c857e56675918bc08441fbe3ee309fa6e51ac4",
-      "261229-compose-settings-with-an-executor": "sha256:1280d9a2ea9ea4eb8b301282160f23e5142be1a57c6ab453a7d5d9d64207c013"
+      "261229-compose-settings-with-an-executor": "sha256:1280d9a2ea9ea4eb8b301282160f23e5142be1a57c6ab453a7d5d9d64207c013",
+      "261230-select-trusted-jr-before-launch": "sha256:c470fcdb354586bc64ed03897cbf5556001bacde9c455b0c684d181340600627",
+      "261230-switch-global-jr-by-affected-state": "sha256:02e9de175fd67f6a9559b5b9f8c6767aaeeeea0f65ba6b5c04ed4b92b9a9faa1"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -2016,6 +2018,40 @@
       "tags": [
         "composition",
         "settings"
+      ],
+      "relations": []
+    },
+    "261230-select-trusted-jr-before-launch": {
+      "name": "select-trusted-jr-before-launch",
+      "sourcePath": "261230-select-trusted-jr-before-launch.md",
+      "title": "受管入口在加载项目之前选择受信的本机宿主",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-30T05:46:15Z",
+      "purpose": "让同一条命令按项目选版，保留显式入口、全局修复与独立环境",
+      "background": "项目可以分别安装和锁定宿主，但普通命令不会自动选版，直接执行工作目录中的入口会把启动权交给项目",
+      "decision": "受管入口将最近项目的锁或范围匹配到受信安装，未指定才用默认版；显式入口直接启动，命令与执行兼容性仍由所选宿主判断",
+      "tags": [
+        "environments",
+        "launcher",
+        "pnpm"
+      ],
+      "relations": []
+    },
+    "261230-switch-global-jr-by-affected-state": {
+      "name": "switch-global-jr-by-affected-state",
+      "sourcePath": "261230-switch-global-jr-by-affected-state.md",
+      "title": "按实际改动范围切换和恢复全局宿主",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-30T05:46:15Z",
+      "purpose": "在同一入口切换默认版本，失败或主动回退时恢复原有调用",
+      "background": "写死宿主路径的短命令会继续使用旧版，换绑还会修改声明、锁和链接，回滚默认值无法恢复这些改动",
+      "decision": "并列准备候选，稳定入口跟随默认选择；显式换绑按受管项保存和核对前后状态，遇到外部改动保留现场",
+      "tags": [
+        "installation",
+        "launcher",
+        "recovery"
       ],
       "relations": []
     }

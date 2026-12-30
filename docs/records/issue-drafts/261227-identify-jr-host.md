@@ -1,26 +1,29 @@
-# 谁能回答这次实际运行的是哪一版 JR？
+# JR 的版本要求、启动选择与实际宿主
 
-状态：#20 的校验规则已确定，#21、#22 仍在讨论 · 更新：2026-12-28
+状态：#20 已落地；#21、#22 设计已定、尚未实施 · 更新：2026-12-30
 
-## 起因
+## 起因与关键对照
 
 [#20](https://github.com/zxyycom/just-run/issues/20) 中，JR 0.3.0 查询要求 `runtime: 0.3.0` 的项目，连 `show` 都报“当前 0.1.0”。
-另两项诉求是按项目选版和安全切换全局默认版。三者都要分清**项目要求哪一版、准备使用哪一版、实际运行哪一版**。
+[两版单文件与未选依赖对照](../investigations/261227-trace-runtime-and-attachment-failures.md#谁提供运行中的-jr-版本)表明，更新常量无法覆盖临时定版；只修版本来源，未选依赖仍会阻断调用。删掉比较又会让[不兼容的使用方加载命令](../../../tests/projects/dependency-command.test.ts)。
 
-## 思路怎么变了
+[两个安装版的对照](../investigations/261228-switch-jr-environments.md#对照三换成两个安装版宿主)表明，显式调用本地入口可以选版，换 `JR_HOME` 不会给同一入口换版。
+[共用入口原型](../investigations/261230-dispatch-installed-jr.md)从两个成员的子目录按同一份 pnpm 锁分别启动了 0.3.0 和 0.4.0。直连旧版的短命令不跟随默认值。无锁项目直接声明 `>=0.3.0` 时，仅增加可选版本就改变了选择。
 
-[两版单文件与未选依赖对照](../investigations/261227-trace-runtime-and-attachment-failures.md#谁提供运行中的-jr-版本)排除了两种小修：更新常量不能覆盖临时定版；只修正版本来源，仍会让未选依赖阻断调用。
-直接删除比较又会让[不兼容的使用方加载命令](../../../tests/projects/dependency-command.test.ts)。
+## 结论与去向
 
-## #20 的结论与去向
+### #20：实际宿主能否执行？
 
-采用[按实际宿主检查选中路径](../decisions/261228-check-runtime-against-active-host.md)。[双制品回归](../../../tests/distribution/runtime-version.integration.ts)让两版 JR 共用一份混合版本锁：两版都能查询，分别执行匹配项，冲突项在模块初始化前失败。要求格式有误仍会阻止读锁。
+[实际宿主在加载前精确核对选中路径](../decisions/261228-check-runtime-against-active-host.md)的 `runtime`。[双制品回归](../../../tests/distribution/runtime-version.integration.ts)中，两版共用一份混合版本锁，都能查询并执行各自的匹配项；冲突项在模块初始化前失败。要求格式错误仍会阻止读锁。
 
-仅凭 `runtime: 0.1.0` 无法判断作者是否为绕过旧错误而填写。按[旧声明迁移](../../releases/upgrade.md#复核宿主版本要求)在目标版复验后显式调整。
+仅凭 `runtime: 0.1.0` 无法判断作者是否为绕过旧错误而填写。按[迁移说明](../../releases/upgrade.md#复核宿主版本要求)在目标版复验后显式调整。
 
-## 选版和切换还要回答什么？
+### [#21](https://github.com/zxyycom/just-run/issues/21)：启动前选哪一版？
 
-[两个项目分别安装 JR 的对照](../investigations/261228-switch-jr-environments.md#对照三换成两个安装版宿主)验证了显式指定本地入口的用法。换 `JR_HOME` 不会给同一入口换版，切换项目也不应改变[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)。
+`select-project-jr` 计划由[受管入口在加载项目前选版](../decisions/261230-select-trusted-jr-before-launch.md)。按成员的 pnpm 锁匹配受信安装，坏锁不回退。无锁且直接声明范围时选本机最高匹配的受信版本。纯 YAML 项目可用默认版或按次指定。
 
-- [#21](https://github.com/zxyycom/just-run/issues/21) · `select-project-jr`：哪些场景仍需在子目录直接输入 `jr` 自动选版？怎样核对受信安装而不重复锁定 pnpm 已选的宿主？
-- [#22](https://github.com/zxyycom/just-run/issues/22) · `switch-global-jr-safely`：永久更换默认版前，如何预览影响、区分 pnpm 与 JR 管理的文件，并在换绑或创建命令链接失败时恢复？
+### [#22](https://github.com/zxyycom/just-run/issues/22)：切换后哪些调用会变？
+
+`switch-global-jr-safely` 计划[按实际改动切换和恢复](../decisions/261230-switch-global-jr-by-affected-state.md)。分别预览新增可选版本和切换默认值的影响。默认只换引用，迁移旧链接或换绑须另行确认。[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)仍由全局安装确定。
+
+原型只演练了单个引用的回退，多项写入的中断与恢复仍待验证。

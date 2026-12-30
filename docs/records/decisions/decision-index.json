@@ -117,6 +117,7 @@
       "261229-compose-settings-with-an-executor": "sha256:1280d9a2ea9ea4eb8b301282160f23e5142be1a57c6ab453a7d5d9d64207c013",
       "261230-bind-links-to-global-dispatch": "sha256:15638a8662d22f62338e1ad83b49ed6133bec5167d0e4a95e88aa62056c7b25d",
       "261230-select-trusted-jr-before-launch": "sha256:ce895a9045e480dcabbc8ba651a8c08f1b1e90d67fbe432cc2f3087cbd740b41",
+      "261230-serialize-global-install-writes": "sha256:caad6be301cf5e614a2be8ebf7ba6937df5c9300aec4fd140a09c6c899ca8d4d",
       "261230-switch-global-jr-by-affected-state": "sha256:210ff10c8f1cf3a67e08c95506e8ae6c5e77f07730de8cd99c62e345f8ff8d63",
       "261230-switch-only-default-jr": "sha256:d8de9e74de56fbb5dd8de72245c329198a0b474726dde7434b29cf1fdf845304",
       "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef"
@@ -2054,6 +2055,22 @@
         "environments",
         "launcher",
         "pnpm"
+      ],
+      "relations": []
+    },
+    "261230-serialize-global-install-writes": {
+      "name": "serialize-global-install-writes",
+      "sourcePath": "261230-serialize-global-install-writes.md",
+      "title": "按全局环境互斥安装写入，绑定生效后再建发行链接",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-30T08:24:04Z",
+      "purpose": "更新时让新命令对应已保存的绑定，移除后不遗留并发创建的旧命令",
+      "background": "发行直链不读全局锁，更新时可能先执行新版，移除时也可能被另一个写入者重新创建",
+      "decision": "同一全局环境的安装与链接写入互斥，撤旧链后保存绑定，再建新链，失败按逆序尝试恢复",
+      "tags": [
+        "installation",
+        "recovery"
       ],
       "relations": []
     },

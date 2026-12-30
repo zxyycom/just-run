@@ -27,8 +27,8 @@
 [切换和回退只更新默认引用](../decisions/261230-switch-only-default-jr.md)。受管全局入口、未指定宿主的项目和显式跟随的短命令使用新默认版。
 按锁或范围选版的项目、固定链接和发行直链沿用各自选择。新增候选可能改变范围项目，须单独预览和确认。
 
-[安装交错实验](../investigations/261230-managed-switch-isolation.md)发现，发行直链已执行新版时，查询仍能读到旧绑定。
-因此 `switch-global-jr-safely` 将换绑和链接重建留给安装管理。[共享服务](../decisions/261219-anchor-shared-host-at-global-installation.md)沿用该 Home 的全局发行绑定。
+[安装管理](../decisions/261230-serialize-global-install-writes.md)负责换绑和链接重建，在绑定生效后再发布新版直链，见[跨进程对照](../investigations/261230-managed-switch-isolation.md#跨进程对照)。
+[共享服务](../decisions/261219-anchor-shared-host-at-global-installation.md)沿用该 Home 的全局发行绑定。
 
 ### 切换前哪些短命令已经受影响？
 

@@ -6,6 +6,8 @@
     ".": "./index.ts",
     "./fingerprint": "./fingerprint.ts",
     "./location": "./location.ts",
+    "./isolation": "./isolation.ts",
+    "./transaction": "./transaction.ts",
     "./text": "./text.ts",
     "./lock": "./file-lock.ts"
   }

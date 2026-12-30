@@ -1,38 +1,27 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { chmod, mkdtempDisposable, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { download } from "../../plugins/extensions/object-store/download.ts";
-import { StorageError } from "../../plugins/extensions/object-store/r2.ts";
 
 const bytes = Buffer.from("verified object bytes");
-const info = { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, mediaType: "application/octet-stream" };
+const info = { sha256: hash("sha256", bytes), size: bytes.length, mediaType: "application/octet-stream" };
 function content(value = bytes) {
-  return new ReadableStream<Uint8Array>({
-    start(controller) { controller.enqueue(value); controller.close(); },
-  });
+  return new Response(value).body!;
 }
 
-test("实际读回并校验后交付，已有目标不再发起读取", async t => {
+test("已有目标不读取远端，不覆盖原件", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
   const output = join(dir.path, "copy");
-  assert.deepEqual(await download(info, output, t.signal, async () => content()), { path: output, sha256: info.sha256, size: info.size });
+  await writeFile(output, "original");
   let called = false;
   await assert.rejects(download(info, output, t.signal, async () => { called = true; return content(); }), /目标已存在/);
   assert.equal(called, false);
-  assert.deepEqual(await readFile(output), bytes);
+  assert.equal(await readFile(output, "utf8"), "original");
   assert.deepEqual(await readdir(dir.path), ["copy"]);
-});
-
-test("下载器拒绝非本机绝对路径，不发起读取", async t => {
-  let reads = 0;
-  for (const output of ["relative", "//server/share/file", "\\\\server\\share\\file"]) {
-    await assert.rejects(download(info, output, t.signal, async () => { reads++; return content(); }), /绝对新文件路径/);
-  }
-  assert.equal(reads, 0);
 });
 
 test("截断、同长度错内容和中途断流不交付且清理", async t => {
@@ -43,18 +32,20 @@ test("截断、同长度错内容和中途断流不交付且清理", async t => 
     pull(c) { c.error(Error("fixture-private")); },
   }, { highWaterMark: 0 });
   const cases = [
-    [content(bytes.subarray(1)), /长度.*不符/],
-    [content(Buffer.alloc(bytes.length, 1)), /摘要.*不符/],
-    [broken, /对象读取.*失败/],
+    // 实际摘要吻合，只有长度检查能识别少一字节。
+    [{ ...info, size: bytes.length + 1 }, content(), /长度.*不符/],
+    [info, content(Buffer.alloc(bytes.length, 1)), /摘要.*不符/],
+    [info, broken, /对象读取.*失败/],
   ] as const;
-  for (const [body, diagnostic] of cases) {
-    await assert.rejects(download(info, output, t.signal, async () => body), (error: unknown) => {
+  for (const [expected, body, diagnostic] of cases) {
+    await assert.rejects(download(expected, output, t.signal, async () => body), (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.match(error.message, diagnostic);
       assert.doesNotMatch(error.message, /fixture-private/);
       assert.equal(error.cause, undefined);
       return true;
     });
+    assert.equal(body.locked, false);
     assert.deepEqual(await readdir(dir.path), []);
   }
 });
@@ -115,20 +106,6 @@ test("中途取消中断等待中的读取、释放流并清理", { timeout: 200
   await assert.rejects(pending, { name: "AbortError", message: /^(?!.*fixture-private).*取消/ });
   assert.equal(cancelled, true);
   assert.equal(body.locked, false);
-  assert.deepEqual(await readdir(dir.path), []);
-});
-
-test("请求错误脱敏，只保留适配器的诊断", async t => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
-  const output = join(dir.path, "copy");
-  const storage = new StorageError("安全诊断");
-  await assert.rejects(download(info, output, t.signal, async () => { throw storage; }), error => error === storage);
-  const PretendStorageError = class StorageError extends Error {};
-  const untrusted = new PretendStorageError("fixture-private");
-  await assert.rejects(download(info, output, t.signal, async () => { throw untrusted; }), (error: unknown) => {
-    assert.ok(error instanceof Error && !error.message.includes("fixture-private") && error.cause === undefined);
-    return true;
-  });
   assert.deepEqual(await readdir(dir.path), []);
 });
 

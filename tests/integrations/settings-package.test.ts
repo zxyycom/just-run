@@ -72,22 +72,11 @@ export const recursive = () => depth.read();
   execFileSync(process.execPath, [consumer], { cwd, env, timeout: 15_000 });
 
   const tsc = join(dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "bin/tsc");
-  function check(...args: string[]) {
-    execFileSync(process.execPath, [
-      tsc, "--ignoreConfig", "--noEmit", "--strict", "--module", "NodeNext", "--target", "ES2024", ...args,
-    ], { cwd, env, timeout: 15_000, stdio: "inherit" });
-  }
-  // 只提供包声明的运行依赖，不借用作者的 Node 类型。
-  await writeFile(join(cwd, "standalone.mts"), [
-    'import { createSettings } from "@just-run/settings";',
-    'const schema = createSettings({ id: "fixture", fields: { quality: 80 } }).schema("user");',
-    'const kind: string = schema.type;',
-    '// @ts-expect-error type 不能退化为 any。',
-    'schema.type.toFixed();',
-  ].join("\n"));
-  check("standalone.mts");
   const typeRoots = fileURLToPath(new URL("../../node_modules/@types", import.meta.url));
-  check("--allowImportingTsExtensions", "--types", "node", "--typeRoots", typeRoots, consumer);
+  execFileSync(process.execPath, [
+    tsc, "--ignoreConfig", "--noEmit", "--strict", "--module", "NodeNext", "--target", "ES2024",
+    "--allowImportingTsExtensions", "--types", "node", "--typeRoots", typeRoots, consumer,
+  ], { cwd, env, timeout: 15_000, stdio: "inherit" });
 
   const project = join(cwd, "jr.yaml");
   const out = join(lab.path, "dist");

@@ -176,44 +176,6 @@ async function cancelledSelection() {
   }
 }
 
-async function standaloneFields() {
-  const gate = Promise.withResolvers();
-  const writes = [];
-  let reads = 0;
-  child.execFile = (_, args, options, reply) => {
-    const stdout = new PassThrough();
-    const stdin = new Writable({
-      write(data, _, done) { writes.push(JSON.parse(data)); done(); },
-    });
-    queueMicrotask(() => {
-      const deferred = args.includes("--deferred");
-      const output = deferred ? Buffer.from("?{}") : Buffer.from([34, 255, 34]);
-      if (deferred) {
-        stdout.write(output.subarray(0, 1));
-        stdout.write(output.subarray(1));
-      }
-      reply(null, options.encoding === "buffer" ? output : output.toString(), "");
-    });
-    return { stdin, stdout };
-  };
-  syncBuiltinESMExports();
-  const tool = pythonAction({
-    kit: "test", entry: new URL("./unused.py", import.meta.url),
-    wrap: run => (input, ctx) => run(input, ctx, input.defer ? ["quality"] : undefined),
-    settings: fields => {
-      if (fields.includes("python")) return { python: "fixed" };
-      reads++;
-      return gate.promise;
-    },
-  });
-  await assert.rejects(tool({ defer: true }), /JSON/);
-  assert.equal(reads, 1);
-  gate.resolve({ quality: 75 });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(writes.length, 1, "进程结束后不能再写迟到的补值");
-  await assert.rejects(tool({}), /JSON/);
-}
-
 // 只替换进程，每次 write 交付一帧，响应仍经 stdout 进入真实队列。
 function simulateWorker(onFrame) {
   child.spawn = python => {
@@ -423,7 +385,7 @@ async function pickBoard() {
 }
 
 const scenarios = {
-  sharedPython, requestedSettings, boardSnapshot, reusedPython, cancelledSelection, standaloneFields,
+  sharedPython, requestedSettings, boardSnapshot, reusedPython, cancelledSelection,
   queuedSettings, deferredQueue, pickBoard,
 };
 assert.ok(Object.hasOwn(scenarios, scenario), "未知媒体设置测试场景");

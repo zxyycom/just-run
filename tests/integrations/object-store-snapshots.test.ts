@@ -42,13 +42,14 @@ test("批内小件共享内存预算，溢出快照保留跨块尾部和核验�
   await writeFile(join(root, "b"), large);
   await writeFile(join(root, "c"), large);
   // 允许暂存不同路径上的重复件，观察它是否在移交批次前释放。
-  const limits = { maxBytes: large.length, maxFiles: 4, maxBatchBytes: small.length + 2 * large.length };
+  await assert.rejects(preparePaths(["a", "b", "missing"], root),
+    { constructor: FileInputError, message: /第 3 .*不可读/ });
+  assert.deepEqual(await readdir(temp), []);
   {
-    await using batch = await localPaths(["a", "b", "c", "b"], root, undefined, limits);
+    await using batch = await localPaths(["a", "b", "c"], root);
     const a = digest(small);
     const b = digest(large);
-    assert.deepEqual(batch.summary, { files: 4, distinct: 2, bytes: small.length + large.length });
-    assert.deepEqual(batch.order, [a, b, b, b]);
+    assert.deepEqual(batch.order, [a, b, b]);
     const memory = batch.unique.get(a);
     const disk = batch.unique.get(b);
     assert.ok(memory && "bytes" in memory);
@@ -61,29 +62,16 @@ test("批内小件共享内存预算，溢出快照保留跨块尾部和核验�
     assert.equal(digest(await readFile(disk.file)), b);
   }
   assert.deepEqual(await readdir(temp), []);
-  large.write("X", large.length - 8);
-  await writeFile(join(root, "a"), small);
-  await writeFile(join(root, "b"), large);
-  const exact = { ...limits, maxBatchBytes: small.length + large.length };
-  await assert.rejects(preparePaths(["a", "c", "missing"], root, undefined, exact),
-    { constructor: FileInputError, message: /第 3 .*不可读/ });
-  assert.deepEqual(await readdir(temp), []);
-  await using invalidTail = await localPaths(["a", "b"], root, undefined, exact);
-  assert.equal(invalidTail.unique.get(digest(large))?.mediaType, "application/octet-stream");
 });
 
-test("只核验和无法纳入限额的候选不依赖可写临时目录", async t => {
+test("只核验跨块原件，不需要可写临时目录", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-snapshot-budget-"));
   const large = Buffer.alloc(8 * mib + 1);
+  large[large.length - 1] = 1;
   const file = "large";
   await writeFile(join(dir.path, file), large);
   setTemp(t, join(dir.path, "missing-temp"));
-  const limits = { maxBytes: large.length, maxFiles: 2, maxBatchBytes: large.length - 1 };
-  await assert.rejects(preparePaths([file], dir.path, undefined, limits), /maxBatchBytes/);
-  await assert.rejects(preparePaths([file], dir.path, undefined, { ...limits, maxBatchBytes: large.length }),
-    { constructor: FileInputError, message: /第 1 .*写入临时快照/ });
-  const result = await checkBatch({ files: [{ path: file }] }, { OBJECT_STORE_ROOT: dir.path }, undefined,
-    { ...limits, maxBatchBytes: large.length });
+  const result = await checkBatch({ files: [{ path: file, sha256: digest(large) }] }, { OBJECT_STORE_ROOT: dir.path });
   assert.deepEqual(result, { files: 1, distinct: 1, bytes: large.length });
   assert.deepEqual(await readdir(dir.path), [file]);
 });

@@ -17,7 +17,8 @@
 | 外部租约 | [`node --test tests/scheduling/external-lease.test.ts`](../../tests/scheduling/external-lease.test.ts) | 带旧 `priority` 的申请被拒且不占号；重启保留暂停，拒绝与排队事实矛盾的状态 |
 | 组合额度 | [`node --test tests/scheduling/resource-policy.test.ts`](../../tests/scheduling/resource-policy.test.ts) | 核对映射、汇合和批内限制 |
 | 绑定授权 | [`node --test tests/hosting/host-bindings.test.ts`](../../tests/hosting/host-bindings.test.ts) | 激活时拒绝越权和溢出，换版互相隔离。Windows 需能在临时目录创建目录联接 |
-| 共享等待者与批内额度 | [`node --test tests/scheduling/scheduled.test.ts`](../../tests/scheduling/scheduled.test.ts) | 查 `ctx.wait()` 通知、共享等待者和余额。单项清理保留批内池，整批退出后同号可换上限 |
+| 批内额度与通知 | [`node --test tests/scheduling/scheduled.test.ts`](../../tests/scheduling/scheduled.test.ts) | 查 `ctx.wait()` 通知和共享余额。单项清理保留批内池，整批退出后同号可换上限 |
+| 共享等待者 | [`quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) · [`recover.test.ts`](../../tests/scheduling/recover.test.ts) | 首个等待者退出后，若剩余等待者已暂停，恢复额度也不能放行。解除暂停后只执行一次 |
 | 混合队列补位 | [`node --test tests/scheduling/quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) | 前项等 CPU 和 GPU，后项只等 GPU。扩 CPU 时后项继续等；扩 GPU 或降额使前项缺 CPU 时后项能补位 |
 | 等待撤销与重试 | [`quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) | 查互等。GPU 余 2，两项各争 1。先撤一项再调 `wait()`，增 1 的动作收到通知，增 2 仍被拒 |
 | 管理入口 | [`node --test tests/scheduling/host-usage.test.ts`](../../tests/scheduling/host-usage.test.ts) | 查暂停、撤销和组合子批的联动 |
@@ -46,7 +47,7 @@
 | 并发、重放与手动控制 | [`node --test tests/scheduling/reorder.test.ts`](../../tests/scheduling/reorder.test.ts) | 对照修订、旧批身份和暂停范围冲突；同一意向只改序一次，重开与回接不覆盖后续改序、手动暂停、停止或撤销 |
 | 根调用持有额度 | [`node --test tests/scheduling/host-usage.test.ts`](../../tests/scheduling/host-usage.test.ts) | 让动作占 CPU 等显存，插队暂停报 409，普通改序仍可用原修订 |
 | 根票不占额度，子调用仍占用 | [`node --test tests/scheduling/insert-quota.test.ts`](../../tests/scheduling/insert-quota.test.ts) | 对照子调用等 GPU 时是否归还 CPU：仍持有时报 409，两批回执与管理视图不变；归还后允许插队，核对自动回接、旧批完成及占用归零 |
-| [求键中断](../../plugins/service/docs/operations/recovery.md#中断后核对) | [`node --test tests/scheduling/insert-key-recovery.test.ts`](../../tests/scheduling/insert-key-recovery.test.ts) | 对照原位接回和另一批先接回同键子调用。查父项执行次数和旧项回接，已受理而结果未明的父项不得重发 |
+| [求键中断](../../plugins/service/docs/operations/recovery.md#中断后核对) | [`node --test tests/scheduling/insert-key-recovery.test.ts`](../../tests/scheduling/insert-key-recovery.test.ts) | 另一批先接回同键子调用，重启后父项和旧项各执行一次。原位接回时若父项已受理但结果未明，不重发父项，旧项继续等 |
 
 ## 验证同批关系
 
@@ -54,10 +55,10 @@
 
 | 观察点 | 单独复跑 |
 | --- | --- |
-| `tasks` 和 `variants` 的预览与接管、[失败阻断与清理](strategy.md#示例失败后清理)、重跑 | [`node --test tests/relations/dispatch.test.ts`](../../tests/relations/dispatch.test.ts) |
+| 用 `variants` 查预览，用 `tasks` 查托管后的[失败阻断与清理](strategy.md#示例失败后清理)和重跑 | [`node --test tests/relations/dispatch.test.ts`](../../tests/relations/dispatch.test.ts) |
 | 暂停、单项和整批停止、取消未确认时后继仍等待 | [`node --test tests/relations/control.test.ts`](../../tests/relations/control.test.ts) |
 | 在结算和派发之间重启、同键续查后放行后继 | [`node --test tests/relations/recovery.test.ts`](../../tests/relations/recovery.test.ts) |
-| 前置结算后的获配顺序、重开后原票与外部租约的竞争 | [`node --test tests/relations/queue.test.ts`](../../tests/relations/queue.test.ts) |
+| 重开后同键共享项只启动一次，原票归还后，后继按新队序获配 | [`node --test tests/relations/queue.test.ts`](../../tests/relations/queue.test.ts) |
 
 ## 验证保存和恢复
 
@@ -69,7 +70,7 @@
 | 旧池残留、丢失排位或重放又外发 | [`node --test tests/hosting/persistence.test.ts`](../../tests/hosting/persistence.test.ts) | 先查完整快照中的池数，再从关闭前复制的检查点和增量恢复。排队批次按原票、原序执行，同号新批可换上限。已完成项不重跑，按原号重放对照回执与上游记录 |
 | 状态不一致或无法重开 | [`node --test tests/scheduling/store.test.ts`](../../tests/scheduling/store.test.ts) | 对照关系计划变更后的快照、增量头与恢复正文的准入版本。另查独占、缺段、损坏和换代中断 |
 | 复用回执时读到旧值 | [`store.test.ts`](../../tests/scheduling/store.test.ts) 和 [`node --test tests/hosting/host.test.ts`](../../tests/hosting/host.test.ts) | 已结算项和同形可变项换位，修改可变项后与完整 JSON 对照。同键借用者应能看到进度，清理后同名新位置没有旧进度 |
-| [停止意向已保存，取消未送达](../../plugins/service/docs/operations/recovery.md#保存停止意向后中断) | [`node --test tests/scheduling/recover-stop.test.ts`](../../tests/scheduling/recover-stop.test.ts) | 对照配置绑定与动态接入、普通与插队提交。先确认副本中有 `stopping: true`。独占排队项不进插件，回执 `cancelled`、票 `stopped`；已运行项保持 `unconfirmed`，共享票按原调用结算。动态接入缺归档时，补回原件再重开才允许补撤 |
+| [停止意向已保存，取消未送达](../../plugins/service/docs/operations/recovery.md#保存停止意向后中断) | [`node --test tests/scheduling/recover-stop.test.ts`](../../tests/scheduling/recover-stop.test.ts) | 确认插队批的副本中有 `stopping: true`。独占排队项不进插件，回执 `cancelled`、票 `stopped`；已运行项保持 `unconfirmed`，共享票按原调用结算。动态接入缺归档时，补回原件再重开才允许补撤 |
 | 上游已受理，重启又发单或续查旧进度 | [`node --test tests/hosting/resume.test.ts`](../../tests/hosting/resume.test.ts) | 连续保存两页，核对最后进度、发单次数、接管身份和结果。切版或缺归档时按[绑定来源](service.md#区分两条恢复路径)另验 |
 
 ### 升级和拒绝恢复

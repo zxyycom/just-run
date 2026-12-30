@@ -86,11 +86,12 @@
 
 运行 `node --test tests/integrations/object-store*.test.ts`：
 
-- [限额](../../tests/integrations/object-store-limits.test.ts)和[快照](../../tests/integrations/object-store-snapshots.test.ts)：用路径、附件和回执对照恰好达限与多一个位置或字节；最后一项越限时整批不访问上游。对照原件替换、短写和取消，检查上传字节及快照清理。
-- [原件与存储](../../tests/integrations/object-store.test.ts)和[签名时长](../../tests/integrations/object-store-ttl.test.ts)：对照 HEAD、条件 PUT 和补查次数。区分日期缺失、无效和余量不足，核对确认过期及旧记录重新查询。
-- [动作与内容目录](../../tests/integrations/object-store-cli.test.ts)：提高执行端限额，验证附件准备、去重及移走原件后的回执复查。
-- [单件取回](../../tests/integrations/object-store-fetch.test.ts)：核对实际字节、响应释放和临时文件清理；用截断、超长和等长错内容区分长度及摘要校验，用中途取消和竞争创建确认不会交付残缺内容或覆盖目标。
-- [默认客户端](../../tests/integrations/object-store-defaults.test.ts)：对照未命名与命名配置、缺失或无效设置、未授权和取消。仅准备或复查且全批命中确认时不取钥，同批首次联网或签名时只取一次。
+- [限额](../../tests/integrations/object-store-limits.test.ts)：用回执对照恰好达限与多一个位置或字节。路径、清单和回执的最后一项越限时，整批不访问上游。
+- [动作与内容目录](../../tests/integrations/object-store-cli.test.ts)：混合路径和附件，核对限额与去重。提高执行端限额后准备整批，移走原件再按回执复查。
+- [快照](../../tests/integrations/object-store-snapshots.test.ts)：对照原件替换、短写和取消，检查快照字节和临时文件清理。
+- [原件与存储](../../tests/integrations/object-store.test.ts)：核对 HEAD、PUT 和补查次数，区分清理日期缺失、无效与确认过期。[签名时长](../../tests/integrations/object-store-ttl.test.ts)另查安全余量和签名后的期限复核。
+- [默认客户端](../../tests/integrations/object-store-defaults.test.ts)：对照命名配置、未授权和取消。准备或复查全批命中时不取钥；首次联网时按批取钥一次，按对象键核对条件 PUT。另查签名时重新取钥和成功取回的字节。
+- [取回失败](../../tests/integrations/object-store-fetch.test.ts)：用截断、超长和等长错内容区分长度及摘要校验。中途取消和竞争创建时，核对流释放、临时文件清理和目标文件保护。
 
 ### 对照命令与独立客户端
 

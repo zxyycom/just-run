@@ -11,7 +11,7 @@
 | 要查什么 | 进程内观察点 |
 | --- | --- |
 | 故障与接续 | [跨批计数、停发状态持久化与恢复写入失败](../../tests/hosting/faults.test.ts) · [保存、版本切换与原单接续](../../tests/hosting/host.test.ts) · [额度与快照故障](scheduling.md#验证保存和恢复) |
-| 绑定与依赖 | [同版重载、授权与隔离](../../tests/hosting/host-bindings.test.ts) · [可选依赖、CommonJS 与 ESM 路径解析](../../tests/hosting/host-dependencies.test.ts) |
+| 绑定与依赖 | [同版重载、授权与隔离](../../tests/hosting/host-bindings.test.ts) · [可选 peer 缺席、CommonJS 目录 `main` 与包元数据冻结](../../tests/hosting/host-dependencies.test.ts) |
 | 动态接入 | [预览、授权、开发重载与退出](../../tests/hosting/attachments.test.ts) · [归档与接续](#区分两条恢复路径) |
 | 触发与时间 | [宿主触发](../../tests/hosting/host-triggers.test.ts) · [事件回调与可控时钟](../../tests/service/events.test.ts)（`service` 领域） |
 
@@ -51,9 +51,9 @@
 
 - [配置绑定](../../plugins/service/docs/operations/management.md#切换新提交的绑定)：[`node --test tests/hosting/project-host.test.ts`](../../tests/hosting/project-host.test.ts) 自建两版测试动作。
   - 更新锁后，`job` 仍使用 `1.0.0`；管理员按 `catalog.next` 注册后，新提交切到 `2.0.0`。
-  - 重启时旧件缺失或摘要不符，旧版显示 `available: false`，中断项为 `unconfirmed`。
+  - 换入与新锁摘要相符的另一份 `1.0.0` 后重启，旧绑定显示 `available: false`，中断项为 `unconfirmed`。
   - 补齐原件再重启，核对批次 `old` 中的动作只启动一次、按 `job-1` 接续一次。
-- [动态接入](../../plugins/service/docs/operations/recovery.md#保存和恢复)：[`node --test tests/hosting/attachment-archive.test.ts`](../../tests/hosting/attachment-archive.test.ts) 移开安装目录后仍能用受信归档接续。反向核对：归档缺件或同路径变更时，即使安装目录可用，也不能加载替代实现。
+- [动态接入](../../plugins/service/docs/operations/recovery.md#保存和恢复)：[`node --test tests/hosting/attachment-archive.test.ts`](../../tests/hosting/attachment-archive.test.ts) 当前归档缺件时不能回退到安装目录。移开安装目录后，旧授权缺失或归档换件时旧单仍为 `unconfirmed`；补齐原件后只续查一次。
 
 ## 用制品复跑
 

@@ -10,9 +10,9 @@
 
 | 核对目标 | 常规测试 |
 | --- | --- |
-| 嵌套深度 | [独立保护器、求键、回调与外部取消](../../tests/execution/depth.test.ts) · [跨 Settings 包副本计层](entrypoints.md#核对插件设置) |
+| 嵌套深度 | [同级异步分支独立计层，跨 Runtime 求键、取值与回调共用深度](../../tests/execution/depth.test.ts) · [跨 Settings 包副本计层](entrypoints.md#核对插件设置) |
 | 定向查找与复用 | [重名、循环、并发首调和契约复用](../../tests/projects/targeted-loading.test.ts) · [跨项目转导与不同入口失败后的初始化次数](../../tests/projects/runtime-boundary.test.ts) |
-| 实例与数据 | [共享、依赖回滚与关闭](../../tests/hosting/lifecycle.test.ts) · [不同提供方、修订冲突和借用](../../tests/execution/data-access.test.ts) · [传值、增量与漏报恢复](../../tests/execution/handoff.test.ts) |
+| 实例与数据 | [共享、依赖回滚与关闭](../../tests/hosting/lifecycle.test.ts) · [跨绑定隔离与修订冲突](../../tests/execution/data-access.test.ts) · [传值交接](../../tests/execution/independent-runtime.test.ts) · [借用、增量与漏报恢复](../../tests/execution/handoff.test.ts) |
 | 服务调用方 | [同键读取](../../tests/service/consumer.test.ts) · [嵌套调用与取消](../../tests/service/entrypoints.test.ts) · [事件订阅与计时](../../tests/service/events.test.ts) · [事件动作的采样、发送与取消](../../tests/service/event-actions.test.ts) |
 
 要跨进程观察时，再选择：

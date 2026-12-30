@@ -6,7 +6,7 @@
 
 | 要查什么 | 常规测试 |
 | --- | --- |
-| 找到了哪个依赖或入口？ | [最近清单、作用域和冲突](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [依赖与公开入口查询](../../tests/installation/discovery.test.ts) |
+| 找到了哪个依赖或入口？ | [最近清单、公开范围与组合输入](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [依赖与公开入口查询](../../tests/installation/discovery.test.ts) |
 | 只在本项目使用依赖时如何点名？ | [本地与全局、临时选版、帮助和参数转交](../../tests/projects/dependency-command.test.ts) · [书目工具的三层对照](../../examples/command-tree/README.md#书目工具直接调用) |
 | 单独消费入口要装什么？ | [独立命令](../../tests/projects/independent-command.test.ts) · [查声明、绑定与执行](../../tests/projects/actions-independent.test.ts) · [按地址连接](../../tests/service/remote-client.test.ts) · [能力匹配、Manager 与 Launcher 的生产依赖](../../tests/installation/manager-independent.test.ts) |
 | 哪些入口不应加载动作模型？ | [清单与无调度任务展开](../../tests/execution/document.test.ts) · [设置声明校验](../../tests/projects/settings-boundary.test.ts) |
@@ -15,7 +15,7 @@
 | 回调依赖未安装时还能用哪些入口？ | [声明方选源、改挂、预览和实际取用](../../tests/projects/optional-package.test.ts) |
 | 命令收到哪些参数？ | [声明诊断、帮助、分派与转发](../../tests/projects/command-tree.test.ts) |
 | 文件和附件来自哪里？ | [同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理](../../tests/execution/inputs-invocation.test.ts) · [客户端对照：父子槽位、拒绝与交接](../../tests/service/client-boundary.test.ts) · [摘要去重、损坏补件与中断清理](../../tests/execution/inputs.test.ts) |
-| 声明和回调在哪一步校验？ | [跨文件声明](../../tests/projects/manifest-dsl.test.ts) · [原生 `$ref`、槽位与回调](../../tests/execution/schema-inputs.test.ts) · [声明生成和双方校验](../../tests/distribution/declarations.test.ts) |
+| 声明和回调在哪一步校验？ | [跨文件声明](../../tests/projects/manifest-dsl.test.ts) · [原生 `$ref`、槽位与回调双方校验](../../tests/execution/schema-inputs.test.ts) · [静态声明生成、预检与同键回调复用](../../tests/distribution/declarations.test.ts) |
 | 请求怎样展开和执行？ | [不加载执行层读取文档](../../tests/execution/document.test.ts) · [合并规则和输入来源](../../tests/execution/requests.test.ts) · [预览、只读限制和恢复后的实际调用](../../tests/execution/local.test.ts) · [组合运行](../../tests/projects/composition.test.ts) |
 
 定向加载和重复调用见[程序接口](runtime.md#项目与常驻应用)，进程内等待、取消和共池见[资源调度](scheduling.md#选择准入场景)。
@@ -124,7 +124,7 @@ node tests/distribution/managed-host.integration.ts "$deploy" "$packages"
 
 按[隔离要求](strategy.md#隔离与证据)准备用户目录和 `JR_HOME`。从仓库根运行 [`node --test tests/installation/global-link-ownership.test.ts`](../../tests/installation/global-link-ownership.test.ts)，对照[管理动作](../../tests/installation/management-actions.test.ts)和[发行源迁址](../../tests/installation/sources.test.ts)：
 
-- **写入目标**：Node 分别传清单路径和 `{ consumerManifest }`，对照 CLI 的 `--in` 和动作的 `in`。显式项目写入指向全局目录或别名时，在构建、pnpm 和写入前拒绝。Node 同目录改用异名清单也不能改动全局锁。
+- **写入目标**：Node 分别传清单路径和 `{ consumerManifest }`，管理动作传 `in`。显式项目写入指向全局目录或别名时，在构建、pnpm 和写入前拒绝。Node 同目录改用异名清单也不能改动全局锁。CLI 的 `--in` 另用[环境专项](#安装和交付专项)中的 `environment.integration.ts` 核对。
 - **目录身份**：用例模拟 `stat` 结果，未做真实挂载。`realpath` 不同，但最近已有祖先的 `dev`、`ino` 和剩余路径都相同，仍须拒绝；设备不同或待建路径分别为 `home` 和 `app/home` 时允许独立接入。
 - **缺少原绑定**：完整源码链接执行和撤销均失败。接入同别名、同命令的另一来源须在保存前失败，声明、锁和链接不变。无关接入可继续；恢复原来源后原文件能再次输出 `ok global stamp`。只留标记、正文已改的文件不阻止接入，也不能被认领。
 - **撤销**：工具失效但归属可证时，`unlink` 只撤链接；全局 `remove` 还清理目标绑定和对应锁项。撤销前换入字节和权限相同的另一文件，须保留替换件。

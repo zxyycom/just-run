@@ -43,7 +43,7 @@
 | 这次改什么 | 常规测试领域 | 复跑与专项验收 |
 | --- | --- | --- |
 | 请求展开、本地执行、数据交接 | `execution` | [从清单到调用](entrypoints.md#从清单到调用) · [程序接口](runtime.md) |
-| 清单加载、命令、签名或组合 | `projects` | [维护根清单](../architecture/assembly.md#维护根清单) · [声明与调用](entrypoints.md) |
+| 清单加载、命令、签名、组合或设置管理 | `projects` | [维护根清单](../architecture/assembly.md#维护根清单) · [声明与调用](entrypoints.md) · [设置管理](entrypoints.md#核对插件设置) |
 | 来源、安装、发现或短命令 | `installation` | [从安装到查询](entrypoints.md#从安装到查询) |
 | 声明生成、打包、发布或首装 | `distribution` | [独立构建](../development/build.md#独立构建-just-run) · [构建与首装演练](../development/build.md) |
 | 托管、绑定、故障停发或原单接续 | `hosting` | [托管服务](service.md) · [保存和恢复](scheduling.md#验证保存和恢复) |

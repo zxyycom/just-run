@@ -31,7 +31,7 @@
 
 ## 准入与保存成本
 
-**争用**：`executionBench.contention` 对照 64 和 256 项争用一份 GPU 的情形。[日常测试](../../tests/scheduling/quota-usage.test.ts)用 32 项检查排队登记、顺序和候选检查量。
+**争用**：`executionBench.contention` 对照 64 和 256 项争用一份 GPU 时的重试次数和候选检查量。[日常测试](../../tests/scheduling/quota-usage.test.ts)另验撤销后的重试通知和额度变化时的补位。
 
 - 两组的 `grants` 都应等于 `count`，最终占用归零。排队组按登记顺序获配，`attempts` 等于登记数。立即尝试组用 `attempts − grants` 数重试次数；[重试通知](../../plugins/execution/docs/context.md#占用失败与接续)不保证顺序。
 - `checksIncludingInitial` 包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，不能直接相减。
@@ -77,7 +77,7 @@
 | [子进程](../../plugins/runtime/benchmarks/support/handoff-probe.mjs) | 逐行 JSON，分别跑空操作和宽度判断。每次启动与复用进程各调用 7 次，首调预热；前者总耗时含启动，后者单列启动。写入、读回（含业务）、解码和验收分列，不含进程退出 |
 | [编码与 Worker](../../plugins/runtime/benchmarks/support/handoff-measure.ts) | JSON 与 `node:v8` 只测本地字节往返。单读者比较复制与转移，双读者比较两份复制与一次复制到共享缓冲。`copyBytes` 按消息语义算，`readBytes` 仍计每个读者的遍历。它们不是 JR 新增的传输协议 |
 
-**增量读取**另看 [`node --test tests/execution/handoff.test.ts`](../../tests/execution/handoff.test.ts) 的完整快照读取次数和收到的变化字段数。它依赖已知的顶层替换；内存提供方写入仍准备完整快照，消费者还须核对修订，内容校验也可能遍历整表。
+**增量读取**依赖已知的顶层替换；内存提供方写入仍准备完整快照，消费者还须核对修订，内容校验也可能遍历整表。日常用 [`node --test tests/execution/handoff.test.ts`](../../tests/execution/handoff.test.ts) 核对漏报后的快照补读次数和下一轮的补丁结果。
 
 ### 绑定表与派发
 

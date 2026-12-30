@@ -4,18 +4,18 @@
 
 ## 定位源码失败
 
-在 JR 根目录运行 `node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.ts`。按症状选择下列对照，点开测试文件可查看输入和断言。
+在 JR 根目录运行 `node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.ts`。按症状单独复跑表中链接的文件，例如 `node --test tests/projects/settings-cli.test.ts`。
 
 | 怀疑哪一步 | 对照与预期 |
 | --- | --- |
-| [发现和归属](../../../../tests/projects/settings-discovery.test.ts) | 根项目和仅导出动作的直接依赖也能查到。同一声明的多个挂载只列一次，可按稳定 ID 或挂载名点查。不同来源共用 ID 时，按别名写入也应失败且不创建配置 |
-| [单层和合并校验](../../../../tests/projects/settings-contract.test.ts) | 单层合法但合并后缺必填项，完整检查应失败。查询一个入口时不打开无关 Schema |
+| [发现和归属](../../../../tests/projects/settings-discovery.test.ts) | 根项目和仅导出动作的直接依赖也能查到。同一声明的多个挂载只列一次，按稳定 ID 或挂载名点查时不打开无关 Schema |
+| [单层和合并校验](../../../../tests/projects/settings-contract.test.ts) | 单层合法但合并后缺必填项，完整检查应失败 |
+| [管理命令](../../../../tests/projects/settings-cli.test.ts) | 来源有歧义时按别名写入也失败，不建新文件、不改原文。文件请求[待取](../../../../plugins/settings/README.md#结果不完整时)时，`check` 退出 0，返回 `ok: false` 和 `requests`，`get` 退出 1。静态覆盖读到 75，模块未加载；撤销覆盖后受信读取才加载模块，得到 92 |
 | [内联预检](../../../../tests/projects/settings-cli.test.ts) | 没有全局绑定时也能列出用户层整数的待取请求；同一表达式写在目录层应被拒。[允许对象的字段](../../../../tests/projects/settings-files.test.ts)仍按数据校验 |
-| [文件请求](../../../../tests/projects/settings-requests.test.ts) | 对照待取、有效、无效三种结果和模块加载记录。按[管理命令的结果](../../../../plugins/settings/README.md#结果不完整时)同时看退出状态、`ok` 和 `requests` |
-| [按需读取](../../../../tests/projects/settings-demand.test.ts) | 对照次数、值与来源。内联质量优先，同层文件仍可补齐格式。另查对象合并和关联字段校验 |
-| 并发和复用 | 暂停第一次计算，第二次应独立返回。同一实例再读时，`first` 复用同一版本最先成功的值，`each` 重新执行。改写请求后，旧计算仍返回给原调用方 |
+| [文件请求预检与换版](../../../../tests/projects/settings-requests.test.ts) | 预检核对 `provides`、`load` 和 `run`，保留未展开的请求。改写请求后，旧计算仍返回给原调用方，不覆盖新版缓存 |
+| [按需读取与并发](../../../../tests/projects/settings-demand.test.ts) | 内联质量优先，同层文件仍可补齐格式。暂停第一次计算，第二次应独立返回。同一实例再读时，`first` 复用同一版本最先成功的值，`each` 重新执行 |
 | [隔离执行端](../../../../tests/projects/settings-boundary.test.ts) | 声明校验和分层取值可独立完成。主入口需要动作却缺执行端时应报错；组合内部命中部署动作也须拒绝，工作目录同名动作不能接管 |
-| [提供方](../../../../tests/projects/settings-providers.test.ts)和[默认回调](../../../../tests/projects/settings-callbacks.test.ts) | 分别核对未授权时零调用、取消和诊断脱敏。回调区分目标加载、实参校验、动作执行和结果校验 |
+| [提供方](../../../../tests/projects/settings-providers.test.ts)和[默认回调](../../../../tests/projects/settings-callbacks.test.ts) | 读取器按授权逐次取值，未授权时零调用。回调区分目标加载、实参校验、动作执行和结果校验。另查取消和诊断脱敏 |
 
 ## 在完整发行版中复验
 

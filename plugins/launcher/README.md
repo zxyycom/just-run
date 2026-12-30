@@ -1,6 +1,9 @@
 # 选择项目命令或全局命令
 
-启动器选择**到哪里找命令**。JR 的 `jr` 和 `global-jr` 共用这个启动器。只需运行一棵固定命令树时，直接用 Node 运行[独立命令](../build/docs/artifacts.md#分发命令树)即可。
+先确定**启动哪一份 JR**，再由它选择**到哪里找命令**：
+
+- 要让同一个 `jr` 在不同项目中按锁或范围换版，用[受管入口](docs/managed.md)。已部署时先用 `jr --jr-explain` 查依据，改默认版用独立的 `jr-admin`。
+- 直调普通包、源码或单文件时就用指定的宿主。见[临时使用两个命令](#临时使用两个命令)。只需运行一棵固定命令树时，可用[独立命令](../build/docs/artifacts.md#分发命令树)。
 
 ## 确认用的是哪一份 JR
 
@@ -60,7 +63,7 @@ jr --help
 
 [普通 Node 包](../../docs/composition/tools.md#使用项目安装的-jr)的两个入口分别报告各自的启动文件。在项目外用 `jr link` 或 `global-jr link` [为源码或包创建短命令](../install/docs/commands.md#管理独立命令)，新链接都用同包的 `global-jr` 分派。
 
-**要换宿主版本，运行目标版本的入口。** 同一入口下，切换 `JR_HOME` 改变全局环境，[`--version`](../install/docs/releases.md#临时试用) 临时选择发行依赖，两者都不替换命令宿主。
+要换宿主，直调目标版入口或用[受管入口的按次参数](docs/managed.md#按次指定版本和环境)。`JR_HOME` 选择全局环境，[`--version`](../install/docs/releases.md#临时试用) 临时选择发行依赖。
 
 | 启动方式 | `jr` 的来源 | 查找随版资料的位置 |
 | --- | --- | --- |

@@ -8,6 +8,11 @@
 
 ```mermaid
 flowchart LR
+  managed[受管 jr] --> select[选择并核验宿主]
+  select --> project[最近的 JR 项目]
+  select --> requirement[pnpm 直接依赖与成员锁]
+  select --> trusted[受信安装集合和默认引用]
+  managed --> host[所选普通包入口]
   node[Node 调用方] --> fn[普通函数]
   standalone[独立命令] --> cli[CLI]
   standalone --> fn
@@ -52,6 +57,8 @@ flowchart LR
 | [Sources 的 `/package-name`](../../plugins/sources/README.md#检查包绑定中的名称) | 非空文本和 Paths 的包名规则，不加载 DSL、选源或缓存 |
 | 来源解析、依赖锁 | 来源解析使用文档读写和路径；依赖锁使用文档读写 |
 | [pnpm 包管理](../../plugins/pnpm/README.md) | 用 Paths 检查随版包名、读写文件和取得工作区锁，另用 semver 和 yaml，不依赖 Sources |
+| [受管选版与解释](../../plugins/launcher/managed/select.ts) | 用 Sources 的 `/project` 定位项目、pnpm 的 [`/requirements`](../../plugins/pnpm/README.md#读取直接依赖) 查直接声明与成员锁，按本部署的集合、默认引用和安装证据选版。解释到此为止；执行才交给所选包入口 |
+| [独立管理入口](../../plugins/launcher/managed/admin.ts) | `status` 直接核验集合与默认引用。预览复用选择器，另查项目和 Home 的声明、发行锁和链接；准备候选才调用 pnpm 和 tar。指针发布无需加载目标 JR |
 | Manager 按需求搜索 | 来源解析、清单展开、公开入口查询和 [Capabilities 能力匹配](../../plugins/capabilities/README.md) |
 | 安装与更新 | 来源解析、版本选择、依赖锁、包管理 |
 | 独立入口构建、制包 | 各自使用依赖分析、编译、资源处理；制包另用包管理 |
@@ -67,6 +74,7 @@ flowchart LR
 | 读、调本地动作 | [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | [逐项补齐依赖](../../tests/projects/actions-independent.test.ts)，只读时连业务模块也可移走 |
 | 跨清单查找与调用 | [选源](../../plugins/sources/source.ts)、[按用途读取](../../plugins/declarations/manifest.ts)、[组合请求](../../plugins/local/requests.ts) | [只查动作](../../tests/projects/dependency-command.test.ts)不展开无关的命令引用；完整查看、构建和授权仍核对各自所需的全部声明 |
 | 查询和分派命令 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [移开安装器和本地执行端](../../tests/installation/manager-independent.test.ts)后仍可查询、运行独立脚本；[定位文档](../../tests/execution/document.test.ts)时可移开校验器 |
+| 先选宿主再找命令 | [受管分派](../../plugins/launcher/managed/dispatch.ts)、[部署脚本](../../scripts/prepare-managed.ts) | [比较直调、解释与实际入口](../testing/entrypoints.md#核对受管入口)，直调包不依赖受管部署，受管选版不执行项目内的 bin |
 | 给应用选执行环境 | [Runtime](../../plugins/runtime/README.md) 根入口与 `/local`、`/actions`、`/remote`、`/service` | [只调用普通本地函数](../../tests/execution/independent-runtime.test.ts)无需调度内核；[按地址调用](../../tests/service/remote-client.test.ts)不启动实例 |
 | 读取设置 | [选择入口](../../plugins/settings/docs/development.md#从-node-调用)与[执行取值请求](../../plugins/settings/docs/requests.md) | [移开 Local 和 Execution](../../tests/projects/settings-boundary.test.ts)，`/layers` 仍可合并普通值，`/explicit` 仍可用传入的函数执行请求；[随版包](../../tests/integrations/settings-package.test.ts)另验默认执行端 |
 | 交付 | [制品目标选择](../../plugins/distribution/artifact.ts) | [构建普通脚本和静态资源](../../tests/distribution/independent-build.test.ts)不加载动作执行器、离线交付或服务端 |

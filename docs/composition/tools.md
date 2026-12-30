@@ -8,13 +8,14 @@
 
 - **完整安装**：按 [README 首装步骤](../../README.md#第一次运行)核验、安装并试跑。已有安装目录要升级时，先看[目录安装与升级](../../plugins/delivery/docs/directory.md)。
 - **普通 Node 包**：由 pnpm 安装和锁定 `just-run`，用[项目内的两个命令](#使用项目安装的-jr)。
+- **多个项目共用入口**：用[受管部署](../../plugins/launcher/docs/managed.md)在受信的本机安装中选宿主。项目子目录里用 `jr --jr-explain` 查选择依据，`global-jr` 跳过项目选版。
 - **只有 `just-run.min.mjs`**：用受信来源的同版 `SHA256SUMS.txt` 核对 SHA-256。把文件放在项目外的新目录。
 - **源码仓库**：先[准备源码环境](../development/setup.md#从本仓运行)，用 `plugins/launcher/main.ts` 作入口。
 - **已有命令**：用 `global-jr check` 核对入口。只有 `jr` 时，在项目外用 `jr check`。
 
 用单文件或源码时，在入口目录按[启动器说明](../../plugins/launcher/README.md#临时使用两个命令)补齐本次会话的 `jr` 和 `global-jr`。确认 `global-jr check` 返回 `ok: true` 且 `entry` 指向预期文件。
 
-要在新终端全局使用两个命令，另按[全局启用 JR](../../plugins/install/docs/commands.md#全局启用-jr)准备发行源并创建链接。全局写入和修改 PATH 分别授权。
+要在新终端使用受管入口，先用部署下的 `bin/jr` 和 `bin/global-jr` 绝对路径核对。若直接使用某个发行版，另按[全局启用 JR](../../plugins/install/docs/commands.md#全局启用-jr)准备发行源并创建链接。全局写入和修改 PATH 分别授权。
 
 ### 使用项目安装的 JR
 
@@ -31,7 +32,7 @@
 
 第一条应返回 `ok: true`，`entry` 指向本次安装的 `just-run` 包内，`jr` 与第二条宿主清单的 `version` 相同。第三条按[最近项目](../../plugins/launcher/README.md#确认用的是哪一份-jr)选命令。
 
-使用普通包时，下文的 `jr` 和 `global-jr` 均指这对本地入口。切换工作目录后，用这两个文件的绝对路径。
+使用普通包时，下文的 `jr` 和 `global-jr` 均指这对本地入口。切换工作目录后，用这两个文件的绝对路径。这样会一直使用该安装；换目录时也要换宿主，改用[受管选版](../../plugins/launcher/docs/managed.md#从项目子目录核对选版)。
 
 ### 绑定普通 Node 包中的工具动作
 

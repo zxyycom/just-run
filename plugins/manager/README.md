@@ -60,6 +60,9 @@ run: {$manage.deps: {in: ., alias: manage}}
 
 为源码或包建链时，完整安装的管理动作固定使用动作提供方的 JR。未固定入口的动作和命令用[当前宿主声明的全局入口](../launcher/README.md#让源码和制品共用启动策略)。缺少入口时，可用目标安装的 `global-jr link notes`，或[直接调用 Install](../install/docs/commands.md#从请求或-node-宿主管理链接)。
 
+要让新链接[跟随受管默认版](../install/docs/commands.md#让短命令跟随默认版)，从受管全局入口执行 `global-jr --jr-follow link notes`。`--jr-follow` 是启动参数，不是 `$manage.link` 的输入。
+查看、切换和回退宿主用独立的 [`jr-admin`](../launcher/docs/managed.md)，管理动作的 `in` 和 `global` 仍只选使用方。
+
 调整用户 PATH 用 [`setup`](../install/docs/commands.md#选择路径配置)。链接和 PATH 分别授权，三个动作都不接受 `in`。临时 `JR_HOME` 不隔离用户 PATH 或默认启动文件。
 
 ## 准备源码依赖

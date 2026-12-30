@@ -1,6 +1,6 @@
 # JR 的版本要求、启动选择与实际宿主
 
-状态：#20 已落地；#21、#22 设计已定、尚未实施 · 更新：2026-12-30
+状态：#20 已落地；#21 已接入受管入口；#22 已支持只换默认版 · 更新：2026-12-30
 
 ## 起因与关键对照
 
@@ -20,13 +20,13 @@
 
 ### [#21](https://github.com/zxyycom/just-run/issues/21)：启动前选哪一版？
 
-`select-project-jr` 计划由[受管入口在加载项目前选版](../decisions/261230-select-trusted-jr-before-launch.md)。按成员的 pnpm 锁匹配受信安装，坏锁不回退。无锁且直接声明范围时选本机最高匹配的受信版本。纯 YAML 项目可用默认版或按次指定。
+[受管入口在加载项目前选版](../decisions/261230-select-trusted-jr-before-launch.md)。按成员的 pnpm 锁匹配受信安装，坏锁不回退。无锁且直接声明范围时选本机最高匹配的受信版本。纯 YAML 项目可用默认版或按次指定。准备、试用和核对真实入口见[受管宿主指南](../../../plugins/launcher/docs/managed.md)。
 
 ### [#22](https://github.com/zxyycom/just-run/issues/22)：切换后哪些调用会变？
 
-`switch-global-jr-safely` 计划[按实际改动切换和恢复](../decisions/261230-switch-global-jr-by-affected-state.md)。分别预览新增可选版本和切换默认值的影响。默认只换引用，迁移旧链接或换绑须另行确认。[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)仍由全局安装确定。
+[按实际改动切换和恢复](../decisions/261230-switch-global-jr-by-affected-state.md)：加入候选和切换默认值分别预览和确认。切换或主动回退只换默认引用，固定入口和[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)沿用原安装。
 
-原型只演练了单个引用的回退，多项写入的中断与恢复仍待验证。
+[并发实测](../investigations/261230-managed-switch-isolation.md)发现旧链接已执行新版时，查询仍能读到旧绑定。独占环境的恢复测试不能证明普通部署可以隔离这些读者，换绑、旧链接迁移和改变服务来源的联合操作仍未开放。
 
 ### 切换前哪些短命令已经受影响？
 

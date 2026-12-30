@@ -2,6 +2,8 @@
 
 先选[使用方](dependencies.md#选择使用方)。默认 `global-jr` 管理全局环境，加 `--in .` 管理当前目录的项目。每个使用方单独锁定依赖。Node 包由 [`add` 和 pnpm](dependencies.md#直接使用源码和包) 接入。
 
+要换的是**运行命令的 JR 宿主**时，先区分[按次指定版本](../../launcher/docs/managed.md#按次指定版本和环境)和[切换或回退受管默认版](../../launcher/docs/managed.md#切换与回退默认版)。下面的 `--version`、`use` 和 `update` 用于发行依赖。
+
 - 已在 `jr.yaml` 声明：用 [`global-jr install --in .` 恢复](dependencies.md#恢复已有依赖)。要复现锁定版本，见[按锁恢复](#按锁恢复)。
 - 首次启用：用 `use` [按名称选源](#按名称安装)或[指定发行清单](#指定发行清单)，不必先预取。要让 `jr` 在新终端可用，见[全局启用 JR](commands.md#全局启用-jr)。
 - 要换版：先[预取](#预取发行版)候选，在原项目[临时试用](#临时试用)，核对结果后再[持久切换](#持久切换)。
@@ -109,6 +111,10 @@ global-jr run request.yaml
 切换后检查[安装结果](dependencies.md#核对安装结果)的 `previousVersion` 和 `version`，重查 `deps`，去掉 `--version` 复跑命令和请求。更新失败时按[失败处理](dependencies.md#移除依赖与处理失败)复核原锁和实际版本。托管服务须[另行切换绑定](../../../docs/composition/tools.md#托管动作换版)。
 
 ### 更换发行源
+
+**若只需切换终端默认 JR，在[受管部署](../../launcher/docs/managed.md)中操作即可。** 例如，预览显示某 Home 的 `service.next` 来源未知，不能据此认定换绑不会影响实例。核实[具名实例](../../service/docs/operations/instances.md)下次启动所需的全局绑定和[恢复条件](../../service/docs/operations/recovery.md#升级和回退)前，保留原绑定。
+
+`jr-admin` 不提供把换源、重建旧链接和改默认合成一次提交的操作。若要求中途不可见或失败后整组恢复，停在预览，不要串接下面的命令。`rollback` 只改默认引用，不能恢复全局声明、锁、链接或服务状态。
 
 - 按名称声明且未写 `source` 时，即使已有锁，也可用 `global-jr use marker@2.0.0 --source local --in .` 改选并写入来源。把 `use` 换成 `install` 只会预取。
 - 已声明 `source` 时，`--source` 不能与它冲突。要把同名绑定换成另一份发行清单，先核对新来源，确认可[移除旧绑定](dependencies.md#移除依赖与处理失败)后，再[启用新清单](#指定发行清单)。这是两次操作，第二步失败不会自动恢复原绑定。

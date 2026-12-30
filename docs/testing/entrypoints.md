@@ -80,6 +80,36 @@ node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.t
 - **使用安装结果**：[组合管理动作、查询与失败中止](../../tests/installation/management-actions.test.ts) · [临时 shell 配置与路径设置](../../tests/installation/setup.test.ts) · [直接包依赖与默认动作](../../tests/installation/package-project.test.ts)
 - **目录安装**：[打包](../../tests/distribution/delivery-bundle.test.ts) · [发行依赖搬移](../../tests/distribution/delivery-releases.test.ts) · [归档还原](../../tests/installation/delivery-archive.test.ts) · [现场配置](../../tests/installation/delivery-site.test.ts) · [升级和回滚](../../tests/installation/managed-delivery.test.ts)
 
+### 核对受管入口
+
+先[隔离现场](strategy.md#隔离与证据)。从仓库根运行 `node --test tests/installation/host-selection.test.ts tests/installation/host-verification.test.ts tests/installation/managed-plan.test.ts`，分别核对选版、安装核验和预览发布。
+
+复跑[受管入口集成测试](../../tests/distribution/managed-host.integration.ts)时，准备以下输入：
+
+- `deploy`：[部署受管入口](../development/build.md#部署受管入口)并恢复依赖后的目录。须有 `node_modules`，没有 `hosts`、`catalog.json` 或 `default.json`。脚本复制整个目录到独占临时目录。
+- `packages`：存放五份受信[普通 Node 包](../development/build.md#将-jr-作为普通-node-项目制包)的目录。按 `just-run-<版本>.tgz` 命名，版本为 `0.2.0`、`0.2.7`、`0.2.8`、`0.3.0`、`0.4.0`。用包含本轮入口实现的测试包；脚本会执行它们，事先核实来源。
+- 使用系统 tar 和可信的 PATH，确保能找到 Node.js 24.18+、pnpm 11.9.0。将 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir` 分别导出为已预热、独占可写的离线存储和元数据缓存副本的绝对路径。
+
+```bash
+node tests/distribution/managed-host.integration.ts "$deploy" "$packages"
+```
+
+核对脚本正常退出并报告通过。A、B 共用锁，分别命中 0.2.0、0.3.0；C 从 0.2.7 改选 0.2.8 的时点是确认加入。切换再回退时，D 和跟随链接按 0.4.0 → 0.3.0 → 0.4.0 变化，A、B、C 和固定链接不变。
+
+需要定位差异时，另用独占部署按[操作指南](../../plugins/launcher/docs/managed.md)逐项对照：
+
+1. **准备**：用两个独立 Home，在仓库外为两份不同版本的普通包记录独立摘要、版本和双入口。分别加入，默认选第一版。移开作者目录，去掉 PATH 中的 pnpm，复跑 `jr-admin status` 和解释。直调包入口还应能脱离受管部署运行。
+2. **选版**：同一工作区两成员直接锁定不同包，另备只有范围、没有直接要求的项目。从各自子目录运行 `jr --jr-explain`。
+   再用项目命令记录宿主进程的 `process.argv[1]`、包版本和提供方标记。对照预录的真实入口。`global-jr check` 只能验证默认版的全局 bin。
+3. **反例**：只改一个成员锁中的原包摘要。该项目的解释与执行都应失败，项目命令和项目内假 bin 不得启动；其他成员和干净 Home 的全局自检仍成功。修复后用 `--jr-version` 指定另一安装，项目命令来源应不变。
+4. **加入与切换**：再准备一个范围内的更高版，预览后先不确认，复跑范围项目仍用原版；确认加入才改选。记录 `catalog.json`、`default.json`、各 Home 声明、锁与短命令内容。
+   只切默认时应只有 `default.json` 变化。回退恢复前值但修订不同，范围项目仍用新增版。重放旧确认应失败。
+5. **链接**：沿用[全局提供方对照](#核对全局短命令)，在两个 Home 分别建固定和[跟随链接](../../plugins/install/docs/commands.md#让短命令跟随默认版)。切换前后在锁定其他宿主的项目运行返回的文件，比较实际全局提供方、宿主入口、Home、工作目录和参数。仅跟随链接应换宿主，发行直链仍到原制品。
+
+[预览发布测试](../../tests/installation/managed-plan.test.ts)另验[首装中断](../../plugins/launcher/docs/managed.md#中断和重备)：仅留下含 `id`、`revision` 的初始引用，缺少集合。换目标应拒绝；同目标重新预览并确认后，应只补集合，默认引用原文不变。
+
+在 Linux 上用 [`node --test tests/installation/managed-transaction.test.ts`](../../tests/installation/managed-transaction.test.ts) 单独验证底层事务机制。这些实验不提供换绑全局发行版、迁移旧链接或变更服务来源的命令；`jr-admin rollback` 只回退默认引用。
+
 ### 核对全局短命令
 
 按[隔离要求](strategy.md#隔离与证据)准备用户目录和 `JR_HOME`。从仓库根运行 [`node --test tests/installation/global-link-ownership.test.ts`](../../tests/installation/global-link-ownership.test.ts)，对照[管理动作](../../tests/installation/management-actions.test.ts)和[发行源迁址](../../tests/installation/sources.test.ts)：

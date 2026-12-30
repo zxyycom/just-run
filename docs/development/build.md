@@ -7,6 +7,7 @@
 | 验收目标 | 命令与观察点 |
 | --- | --- |
 | JR 作为项目依赖 | [准备普通 Node 项目并离线复验](#将-jr-作为普通-node-项目制包)，核对 pnpm 安装后的两个命令、`JR_HOME` 切换和业务插件 |
+| 共用入口按项目选宿主 | [部署受管入口](#部署受管入口)，另备普通包，用独立管理入口确认加入和默认版 |
 | 两版 JR 共用一份项目锁 | [`node tests/distribution/runtime-version.integration.ts <A.mjs> <B.mjs>`](../../tests/distribution/runtime-version.integration.ts) 传入两个单文件的绝对路径，可再依次传入两个预期版本。版本须不同且均非 `0.1.0`。两版都能查询全部要求，各自只加载兼容入口 |
 | 两轮自构建 | [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts) 用首轮 CLI 再构建一次，核对两轮入口、资源、内嵌 Skill 和普通项目构建。退出时清理临时产物 |
 | 资源准备 | [`node tests/distribution/resources.integration.ts`](../../tests/distribution/resources.integration.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
@@ -49,6 +50,26 @@ pnpm --dir ../jr-node pack
 - **全局短命令**：`jr check` 和 `global-jr check` 各自报告实际启动文件；用两个入口分别建链，按[分派对照](../testing/entrypoints.md#核对全局短命令)核对实际提供方。
 - **宿主要求**：本地项目要求不匹配时，拒绝执行且不初始化 SQL 模块；匹配时，挂载的命令读到插件包内的 SQL 文件。
 - **工具动作**：按别名绑定安装包中的构建、管理和声明查询动作，核对各自的返回值。
+
+## 部署受管入口
+
+在已[准备源码依赖](setup.md#从本仓运行)的仓库根运行。用 Node.js 24.18+、Bun、pnpm 11.9.0。将 `deploy` 设为仓库、工作区与 `JR_HOME` 外**尚不存在**的受信绝对路径。先按[离线复验普通包](#离线复验普通包)准备好存储与缓存副本，也要备齐部署自身的依赖。
+
+```bash
+bun run build:managed "$deploy"
+pnpm --dir "$deploy" install --ignore-workspace --prod --offline --ignore-scripts --config.ignore-pnpmfile=true --config.node-linker=isolated
+"$deploy/bin/jr-admin" --help
+"$deploy/bin/jr-admin" status
+```
+
+[构建脚本](../../scripts/prepare-managed.ts)生成独立的模块、`package.json` 和 `bin/{jr,global-jr,jr-admin}` 三个 Node 入口。核对输出的 `directory`、`bin` 和 `dependencies`。第二步才安装部署的运行依赖；保留生成的锁，后续按锁恢复时加 `--frozen-lockfile`。
+
+从仓库外核对 `status` 的 `dir`，首次应无宿主。**要复跑[受管入口集成测试](../testing/entrypoints.md#核对受管入口)，此时就用这个空白部署**，脚本在副本中准备候选。原目录一旦执行过 `prepare`，即使尚未加入集合也不能再用作空白部署。
+
+实际启用时，用[普通包制备](#将-jr-作为普通-node-项目制包)得到的 `.tgz` 和独立确认的 SHA-512 SRI，按[准备候选](../../plugins/launcher/docs/managed.md#准备候选)核对调用者的 PATH、试用并确认初始默认版。部署本身不创建 `JR_HOME/bin` 链接，也不改用户 PATH。
+
+发布普通包或完整制品时，核对[随版资料](documentation.md#核对安装结果)包含 `plugins/launcher/docs/managed.md`。
+拿到该说明不代表已部署 `jr-admin`。
 
 ## 独立构建 Just Run
 

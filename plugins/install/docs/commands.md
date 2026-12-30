@@ -4,6 +4,8 @@
 
 只在当前终端试用，定义[会话函数](../../launcher/README.md#临时使用两个命令)即可。只需装到指定目录，见[目录安装与升级](../../delivery/docs/directory.md)。已全局接入工具，直接看[管理独立命令](#管理独立命令)。
 
+需要同一条 `jr` 按项目锁选版，或保留旧安装只换终端默认版，用[独立受管入口](../../launcher/docs/managed.md)。下方为发行版创建的 `jr`、`global-jr` 链接直达制品，不会自动接到受管入口。
+
 ## 全局启用 JR
 
 先准备 Node.js 24.18+，确认 `JR_HOME`（默认 `~/.jr`）。如果要换版，先备份全局项目，逐一核对[具名实例的状态兼容性和回退条件](../../service/docs/operations/recovery.md#升级和回退)。
@@ -42,7 +44,7 @@ global-jr setup
    对照 `global-jr exec --from notebook -- notes count "Quick start"`。PowerShell 会话函数中用 `'--'`。
 3. 想直接输入 `notes` 时，按需[配置 PATH](#选择路径配置)。在新终端确认 `notes` 命中该文件，再用 `notes --help` 核对帮助。
 
-**源码和 pnpm 包**的短命令固定 JR 入口，用链接所在的 `JR_HOME` 按别名分派，保留调用者的工作目录和参数。
+**源码和 pnpm 包**的短命令默认固定创建时的 JR 全局入口，也可显式[跟随默认版](#让短命令跟随默认版)。两者都用链接所在的 `JR_HOME` 按别名分派，保留调用者的工作目录和参数。
 换用其他 `JR_HOME` 或 PATH 中的 JR 不会改变这个文件的指向。保留原入口和依赖。全局清单自定义了命令时，不能为这两类来源建链。
 
 **发行版**的链接直接启动制品，无需 JR 分派入口。同一发行依赖换版时，保留的命令跟随换版，撤下的命令会撤销受管链接。
@@ -51,12 +53,36 @@ global-jr setup
 
 只撤链接用 `global-jr unlink notes`，保留绑定，仍可按别名调用。要移除整个工具，用 [`global-jr remove notebook`](dependencies.md#移除依赖与处理失败)。
 
+### 让短命令跟随默认版
+
+仅用于新建源码或包链接。准备[受管部署](../../launcher/docs/managed.md#找到部署)，使用支持跟随的本版普通包作为建链宿主。核实当前 `JR_HOME` 的全局绑定，确认没有自定义全局命令或同名文件。获准后**二选一**，`deploy` 是部署的绝对路径：
+
+| 目的 | 创建命令 | 链接启动谁 |
+| --- | --- | --- |
+| 固定 | `"$deploy/bin/global-jr" link notes` | 创建时选中的普通包的 `bin/global-jr.js` |
+| 跟随 | `"$deploy/bin/global-jr" --jr-follow link notes` | 本部署的 `bin/global-jr`，调用时再读默认版 |
+
+跟随时固定的是稳定入口的绝对路径，不是 `check` 返回的实际宿主路径。`--jr-follow` 放在 `link` 前。项目外使用受管 `jr` 建链也按全局分派；在锁定另一版的项目中运行新链接，仍应得到[全局工具的结果](#管理独立命令)。
+
+可用当前 `pointer.id` 作目标，只读检查已有文件。把 `id` 换成 `status` 返回的默认身份，不加 `--confirm`：
+
+```bash
+"$deploy/bin/jr-admin" switch "$id" --home "$JR_HOME"
+```
+
+未设置 `JR_HOME` 时省去 `--home "$JR_HOME"`。在 `homes[].links` 中按 `file` 查 `entry` 和 `protocol`。
+`following` 跟随本部署，`fixed` 保留记录的入口，`direct` 直达制品。`unknown` 表示需要另查；这项检查不认领文件。
+
+例如旧链接使用 `project run`，或指向普通包的 `bin/jr.js`，即使显示 `fixed` 也要查 `dispatch`。分派不明时不要试跑，先[核实旧链接归属](#重建旧链接)。默认切换不会迁移它。
+
 ### 从请求或 Node 宿主管理链接
 
 请求用 Manager 的[全局链接动作](../../manager/README.md#指定写入目标)。直接调用 [Install](../README.md#从-node-管理依赖) 时，`link`、`unlink` 都省略使用方清单。新建源码或包链接还要传 `launcherEntry`：Node 能直接运行、能全局分派 `exec` 的文件绝对路径。
 
 已全局接入笔记工具、尚未建链时，在能导入 `@just-run/install` 的项目中把下例保存为 `link.mjs`。获准建链后运行 `node link.mjs "<entry>"`。
-用目标[普通包](../../../docs/composition/tools.md#使用项目安装的-jr)的 `global-jr check` 返回的 `entry` 替换 `<entry>`，不要用该包的 `bin/jr.js`。
+
+- 固定：用目标[普通包](../../../docs/composition/tools.md#使用项目安装的-jr)的 `global-jr check` 返回的 `entry` 替换 `<entry>`，不要用该包的 `bin/jr.js`。
+- 跟随：改传已核验的 `"$deploy/bin/global-jr"`。
 
 ```js
 import { manageDependencies } from "@just-run/install";
@@ -73,7 +99,7 @@ console.log(file);
 
 1. 确认 `JR_HOME`，备份 `bin` 下的原文件，用已核验的 `global-jr` 核对该 Home 的原绑定和来源。
 2. 获准后用 `global-jr unlink notes` 撤销。即使原宿主或源码已移走、包已撤下命令，只要归属可证就能撤销。
-3. 仅当撤销成功、工具仍提供该命令且需要重建时，用目标安装的 `global-jr link notes` [重新创建并验证](#管理独立命令)。
+3. 仅当撤销成功、工具仍提供该命令且需要重建时，选择[固定或跟随](#让短命令跟随默认版)并[验证新链接](#管理独立命令)。撤销和重建是两次操作，重建失败不会自动恢复旧链接。
 
 `unlink` 只处理 `JR_HOME/bin` 普通目录下的普通文件。撤销前文件被替换或证据不足时，命令报错并保留文件。除完整匹配对应平台的启动脚本外，还要核对：
 

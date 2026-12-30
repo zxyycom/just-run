@@ -19,7 +19,7 @@ const pages = new Set([
   "docs/composition/commands.md", "docs/composition/invocation.md",
   "examples/README.md", "examples/command-tree/README.md", "examples/service/README.md",
   "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
-  "plugins/README.md", "plugins/launcher/README.md", "plugins/declarations/README.md",
+  "plugins/README.md", "plugins/launcher/README.md", "plugins/launcher/docs/managed.md", "plugins/declarations/README.md",
   "plugins/manager/README.md", "plugins/manager/docs/query.md", "plugins/manager/docs/search.md",
   "plugins/capabilities/README.md", "plugins/cli/README.md", "plugins/cli/docs/inputs.md",
   "plugins/install/README.md", "plugins/install/docs/commands.md", "plugins/install/docs/dependencies.md",

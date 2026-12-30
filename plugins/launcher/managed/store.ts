@@ -46,8 +46,7 @@ export async function initialPointer(dir: string, id: string): Promise<Pointer |
   return { id, revision: data.revision };
 }
 
-export async function readOptionalState(dir: string): Promise<State | undefined> {
-  const catalog = await readCatalog(dir);
+export async function readPointer(dir: string, catalog: Catalog | undefined): Promise<Pointer | undefined> {
   const file = join(dir, "default.json");
   const text = await readText(file);
   if (!catalog && text === undefined) return;
@@ -58,12 +57,21 @@ export async function readOptionalState(dir: string): Promise<State | undefined>
     throw new Error(file + "：默认引用缺失或与集合不符，请用 jr-admin status 核查");
   }
   const { id, revision, previous } = data;
-  return { catalog, pointer: { id, revision, ...(previous ? { previous } : {}) } };
+  return { id, revision, ...(previous ? { previous } : {}) };
+}
+
+export async function readOptionalState(dir: string): Promise<State | undefined> {
+  const catalog = await readCatalog(dir);
+  const pointer = await readPointer(dir, catalog);
+  if (catalog && pointer) return { catalog, pointer };
 }
 
 export async function readState(dir: string): Promise<State> {
   const state = await readOptionalState(dir);
-  if (!state) throw new Error(dir + "：尚未指定默认安装，请用 jr-admin add --initial 首次加入");
+  if (!state) {
+    throw new Error(dir + "：尚未指定默认安装。请先用 jr-admin prepare 准备受信包，"
+      + "再用 jr-admin add <安装身份> --initial 首次加入。详见 jr-admin --help");
+  }
   return state;
 }
 

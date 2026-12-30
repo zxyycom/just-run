@@ -98,6 +98,8 @@ export async function prepare(dir: string, { archive, integrity, source, store, 
     throw new Error("请指定绝对部署目录、原包和有效的离线存储及缓存路径");
   }
   archive = resolve(archive);
+  if (store) store = resolve(store);
+  if (cache) cache = resolve(cache);
   source = sourceName(source ?? "file:" + archive);
   if (!(await stat(archive)).isFile()) throw new Error(archive + "：请指定普通 JR 压缩包文件");
   const bytes = await readFile(archive);
@@ -112,8 +114,8 @@ export async function prepare(dir: string, { archive, integrity, source, store, 
   const env = environment(scratch.path);
   const config = {
     ...env, pnpm_config_offline: "true",
-    pnpm_config_store_dir: store ? resolve(store) : join(scratch.path, "store"),
-    pnpm_config_cache_dir: cache ? resolve(cache) : join(scratch.path, "cache"),
+    pnpm_config_store_dir: store ?? join(scratch.path, "store"),
+    pnpm_config_cache_dir: cache ?? join(scratch.path, "cache"),
   };
   const original = join(scratch.path, "host.tgz");
   await writeFile(original, bytes, { flag: "wx" });
@@ -146,7 +148,12 @@ export async function prepare(dir: string, { archive, integrity, source, store, 
     await writeFile(join(directory, "host.json"), JSON.stringify(host, null, 2) + "\n", { flag: "wx", flush: true });
     return host;
   } catch (cause) {
-    await rm(directory, { recursive: true, force: true });
+    try {
+      await rm(directory, { recursive: true, force: true });
+    } catch (cleanup) {
+      const reason = cause instanceof Error ? cause.message : "准备候选失败";
+      throw new AggregateError([cause, cleanup], reason + "；未能清理候选目录，请核查 " + directory, { cause });
+    }
     throw cause;
   }
 }

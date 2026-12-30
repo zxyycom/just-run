@@ -4,7 +4,7 @@ import { object } from "@just-run/contracts/values";
 import { compatible, matches } from "@just-run/sources/cache";
 import { readDependencies } from "@just-run/sources/dependencies";
 import { isPackageRef } from "@just-run/sources/references";
-import { document, locked, type Pin, type Pins } from "@just-run/sources/release";
+import { commandName, document, locked, type Pin, type Pins } from "@just-run/sources/release";
 import { stableBin, type Choice } from "./model.ts";
 import type { Snapshot } from "./snapshot.ts";
 
@@ -87,8 +87,10 @@ export async function homeImpact(snapshot: Snapshot, dir: string, home: string, 
 async function inspectLink(snapshot: Snapshot, file: string, filename: string, global: string) {
   const unknown = { file, status: "unknown", action: "preserve" };
   const windows = process.platform === "win32";
-  const name = windows ? filename.replace(/\.cmd$/i, "") : filename;
   if (!await snapshot.file(file)) throw new Error(file + "：读取期间链接消失，请重新预检");
+  if (windows && !filename.endsWith(".cmd")) return unknown;
+  const name = windows ? filename.slice(0, -4) : filename;
+  try { commandName(name); } catch { return unknown; }
   const body = await readFile(file, "utf8");
   const header = /^(?:#!\/bin\/sh\n# jr:|@rem jr:)([\w-]+)\r?\n/.exec(body);
   if (!header) {
@@ -103,18 +105,21 @@ async function inspectLink(snapshot: Snapshot, file: string, filename: string, g
   if (!object(record) || typeof record.entry !== "string" || typeof record.alias !== "string") return unknown;
   const { entry, alias } = record;
   if (!isAbsolute(entry) || !/^[\w][\w.+-]*$/.test(alias) || /[\0\r\n"]/.test(entry)) return unknown;
-  if (typeof record.source !== "string" || !/^[\w][\w.+-]*$/.test(name)) return unknown;
+  if (typeof record.source !== "string") return unknown;
   const setup = windows
     ? '@rem jr:' + header[1] + '\r\n@setlocal DisableDelayedExpansion\r\n@set "JR_HOME=%~dp0.."\r\n@set "JR_INVOKED_AS=global-jr"\r\n'
     : '#!/bin/sh\n# jr:' + header[1] + '\nexport JR_HOME="$(dirname "$0")/.."\nexport JR_INVOKED_AS=global-jr\n';
   const display = windows ? '@set "JR_CLI=' + name + '"\r\n' : "export JR_CLI=" + name + "\n";
-  const protocol = body.includes(" project run ") ? "project run" : "exec --from";
-  const args = protocol === "project run" ? ' project run "' + alias + '" "' + name + '"'
-    : ' exec --from "' + alias + '" -- "' + name + '"';
-  const invoke = windows ? '@node "' + entry.replaceAll("%", "%%") + '"' + args + ' %*\r\n'
-    : "exec node '" + entry.replaceAll("'", "'\\''") + "'" + args + ' "$@"\n';
-  if (body !== setup + display + invoke && body !== setup + invoke) return unknown;
-  const follows = entry === global && protocol === "exec --from";
+  // 入口路径本身也可能含有旧协议的字样，按完整正文区分。
+  function matchesBody(args: string) {
+    const invoke = windows ? '@node "' + entry.replaceAll("%", "%%") + '"' + args + ' %*\r\n'
+      : "exec node '" + entry.replaceAll("'", "'\\''") + "'" + args + ' "$@"\n';
+    return body === setup + display + invoke || body === setup + invoke;
+  }
+  const current = matchesBody(' exec --from "' + alias + '" -- "' + name + '"');
+  if (!current && !matchesBody(' project run "' + alias + '" "' + name + '"')) return unknown;
+  const protocol = current ? "exec --from" : "project run";
+  const follows = entry === global && current;
   const dispatch = follows ? "global" : "unknown";
   return { ...unknown, entry, alias, protocol, dispatch, status: follows ? "following" : "fixed" };
 }

@@ -247,7 +247,7 @@ test("读中同内容替换项目输入，丢弃整轮预检", async t => {
   assert.equal((await readState(dir)).pointer.id, a.id);
 });
 
-test("Home 链接被编辑后旧确认失效；重新预览、切换和回退都不改写 Home", async t => {
+test("Home 的锁或链接变化使确认失效；切换和回退保留 Home 及服务启动来源", async t => {
   const lab = await deployment(t);
   const { dir, home, put, add, scope, pointer } = lab;
   const a = await host(lab, "0.4.0");
@@ -257,11 +257,23 @@ test("Home 链接被编辑后旧确认失效；重新预览、切换和回退都
   const input = { ...scope, action: "switch" as const, id: b.id };
   const manifest = await put("home/jr.yaml", "invalid: [");
   assert.equal((await plan(dir, input)).homes[0].commands, "unknown");
-  await writeFile(manifest, "plugins: {ink: ./tool/jr.yaml}\n");
-  await put("home/jr.lock", { plugins: {} });
+  await writeFile(manifest, "plugins: {ink: ./tool/jr.yaml, server: ../feed/jr.yaml}\n");
+  // 服务绑定的版本既不是当前默认版，也不是切换目标。
+  const service = {
+    name: "just-run", version: "0.3.0", source: "../feed/jr.yaml", platform: "default",
+    artifacts: { "host.mjs": { url: "./host.mjs", sha256: "a".repeat(64) } },
+    exports: { cli: { "global-jr": "host.mjs" } }, plugins: {},
+  };
+  const lock = await put("home/jr.lock", { plugins: { server: service } });
   const link = await put("home/bin/tool", "user command");
   await put("home/instances/local/config.json", { name: "local" });
   const original = await readFile(pointer);
+  const before = await plan(dir, input);
+  // 仅改变制品，服务的别名、来源和版本不变。
+  service.artifacts["host.mjs"].sha256 = "b".repeat(64);
+  await writeFile(lock, JSON.stringify({ plugins: { server: service } }));
+  await assert.rejects(plan(dir, { ...input, confirm: before.token }), /确认/);
+  assert.deepEqual(await readFile(pointer), original);
   const { token } = await plan(dir, input);
   // 两份命令都无法静态识别，不能只凭链接分类沿用确认。
   await writeFile(link, "user edit");
@@ -283,7 +295,10 @@ test("Home 链接被编辑后旧确认失效；重新预览、切换和回退都
     assert.deepEqual(preview.writes, [pointer]);
     assert.partialDeepStrictEqual(preview.homes[0], {
       links: [{ file: await fs.realpath(link), status: "unknown", action: "preserve" }],
-      service: { online: "unknown", changed: false, instances: ["local"] },
+      service: {
+        online: "unknown", changed: false, instances: ["local"],
+        next: { status: "declared", alias: "server", version: "0.3.0", source: "../feed/jr.yaml" },
+      },
     });
     assert.deepEqual(await homeState(), kept);
     assert.equal((await plan(dir, { ...request, confirm: preview.token })).applied, true);

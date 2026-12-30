@@ -27,3 +27,10 @@
 `switch-global-jr-safely` 计划[按实际改动切换和恢复](../decisions/261230-switch-global-jr-by-affected-state.md)。分别预览新增可选版本和切换默认值的影响。默认只换引用，迁移旧链接或换绑须另行确认。[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)仍由全局安装确定。
 
 原型只演练了单个引用的回退，多项写入的中断与恢复仍待验证。
+
+### 切换前哪些短命令已经受影响？
+
+[同一版本的两组对照](../investigations/261230-reproduce-global-command-links.md)复现了选错命令和移除后链接残留。两项修复可以独立验收：
+
+- `bind-global-command-entry`：新建链接由[宿主提供全局分派入口](../decisions/261230-bind-links-to-global-dispatch.md)，项目有同名命令时仍核对实际提供方。
+- `preserve-global-link-ownership`：[按实际目标保护全局写入](../decisions/261230-verify-global-install-targets.md)，用归属证据判断能否撤销失效链接。

@@ -137,7 +137,13 @@ import { join } from "node:path";
 import { startSource } from ${JSON.stringify("../" + emitted(launcher))};
 process.env.JR_INVOKED_AS = ${JSON.stringify(name)};
 const root = join(import.meta.dirname, "..");
-await startSource(join(root, "jr.yaml"), { globalLauncherEntry: join(root, ${JSON.stringify(bin["global-jr"])}) });
+let globalLauncherEntry = join(root, ${JSON.stringify(bin["global-jr"])});
+// 受管调用显式选择跟随时，只给这次建链传入稳定入口。
+if (process.argv[2] === "--jr-managed-link" && process.argv[4] === "link") {
+  globalLauncherEntry = process.argv[3];
+  process.argv.splice(2, 2);
+}
+await startSource(join(root, "jr.yaml"), { globalLauncherEntry });
 `;
     await writeFile(join(out, path), script, { flag: "wx", mode: 0o755 });
   }

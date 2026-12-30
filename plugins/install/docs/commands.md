@@ -1,6 +1,6 @@
 # 安装 JR 与管理命令链接
 
-先区分三个结果：`use` 把发行版接入全局项目，`link` 为一个命令生成启动文件，`setup` 管理用户 PATH。每一步单独核对目标和授权。
+下文用 `global-jr use` 将发行版接入全局项目，`link` 为单个命令生成启动文件，`setup` 管理用户 PATH。每一步单独核对目标和授权。
 
 只在当前终端试用，定义[会话函数](../../launcher/README.md#临时使用两个命令)即可。只需装到指定目录，见[目录安装与升级](../../delivery/docs/directory.md)。已全局接入工具，直接看[管理独立命令](#管理独立命令)。
 
@@ -40,9 +40,9 @@ global-jr setup
 以[全局接入的笔记工具](../../../docs/composition/tools.md#调用全局工具)为例。用 `global-jr deps notebook` 核对来源，`notebook` 是依赖别名，`notes` 是公开命令名。已有同名文件时，先查[旧链接的归属](#重建旧链接)。
 
 1. 获准后执行 `global-jr link notes`。核对 `names` 和 `file`，后者是 `JR_HOME/bin` 下的启动文件。
-2. 在有 `exec` 的受信项目中，用 `file` 运行 `count "Quick start"`，应得 `11`。
-   对照 `global-jr exec --from notebook -- notes count "Quick start"`。PowerShell 会话函数中用 `'--'`。
-3. 想直接输入 `notes` 时，按需[配置 PATH](#选择路径配置)。在新终端确认 `notes` 命中该文件，再用 `notes --help` 核对帮助。
+2. 把返回的绝对路径赋给 `file`，换到另一个受信目录。在 Bash 运行 `"$file" count "Quick start"`，PowerShell 用 `& $file count 'Quick start'`。
+3. 对照 `global-jr exec --from notebook -- notes count "Quick start"`。即使当前项目也有 `exec`，两次都应输出 `11`。PowerShell 会话函数中用 `'--'`。
+4. 想直接输入 `notes` 时，按需[配置 PATH](#选择路径配置)。在新终端确认 `notes` 命中该文件，再用 `notes --help` 核对帮助。
 
 **源码和 pnpm 包**的短命令默认固定创建时的 JR 全局入口，也可显式[跟随默认版](#让短命令跟随默认版)。两者都用链接所在的 `JR_HOME` 按别名分派，保留调用者的工作目录和参数。
 换用其他 `JR_HOME` 或 PATH 中的 JR 不会改变这个文件的指向。保留原入口和依赖。全局清单自定义了命令时，不能为这两类来源建链。
@@ -74,14 +74,13 @@ global-jr setup
 
 跟随时固定的是稳定入口的绝对路径，不是 `check` 返回的实际宿主路径。`--jr-follow` 放在 `link` 前。项目外使用受管 `jr` 建链也按全局分派；在锁定另一版的项目中运行新链接，仍应得到[全局工具的结果](#管理独立命令)。
 
-可用当前 `pointer.id` 作目标，只读检查已有文件。把 `id` 换成 `status` 返回的默认身份，不加 `--confirm`：
+只读核对当前 Home：将 `status` 返回的 `pointer.id` 赋给 `id`，预览切换到当前默认版：
 
 ```bash
-"$deploy/bin/jr-admin" switch "$id" --home "$JR_HOME"
+"$deploy/bin/jr-admin" switch "$id"
 ```
 
-未设置 `JR_HOME` 时省去 `--home "$JR_HOME"`。在 `homes[].links` 中按 `file` 查 `entry` 和 `protocol`。
-`following` 跟随本部署，`fixed` 保留记录的入口，`direct` 直达制品。`unknown` 表示需要另查；这项检查不认领文件。
+在 `homes[].links` 中按 `file` 查 `status`：`following` 跟随本部署，`fixed` 保留记录的入口，`direct` 直达制品，`unknown` 需另查。这项检查不能证明文件归属。
 
 例如旧链接使用 `project run`，或指向普通包的 `bin/jr.js`，即使显示 `fixed` 也要查 `dispatch`。分派不明时不要试跑，先[核实旧链接归属](#重建旧链接)。默认切换不会迁移它。
 
@@ -116,7 +115,7 @@ console.log(file);
 - **源码和包**：脚本记录的原入口、别名和来源，以及全局清单里的原绑定。旧版 `project run` 或缺 `JR_CLI` 的脚本也按原模板比对。
 - **发行版**：原绑定、锁、来源和导出对应的制品路径。目录源迁址时还要核对缓存修订。
 
-**源码或包的原绑定丢失时**，旧脚本仍按别名分派。若脚本完整匹配，接入同别名、同命令的另一来源会让它改跑新工具。JR 在保存全局声明和锁前拒绝这种接入。无关接入不受影响，仅有 JR 标记的外来文件也不会触发这项保护。
+**源码或包的原绑定丢失或被换成另一来源时**，旧脚本仍按别名分派。脚本完整匹配时，JR 会拒绝接入或更新同别名的其他来源，即使它暂时没有导出该命令。仍可移除错误绑定或接入无关工具。仅有 JR 标记的外来文件不作为归属证据。
 
 从可信记录核实原别名和来源，获准后恢复同一绑定。例如，在上例源码目录的上一级重新执行 `global-jr add ./command-tree`。恢复绑定不会重写脚本。
 

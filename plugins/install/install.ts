@@ -1,6 +1,6 @@
 import { hash, randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { access, lstat, mkdir, mkdtempDisposable, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtempDisposable, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { isLockConflict, lockStore } from "@just-run/paths/lock";
@@ -15,10 +15,11 @@ import {
 import { address, sameLocation } from "@just-run/paths/location";
 import { isPackageRef, isManifestAddress, registryName, type ReleaseRef, type DependencyRef } from "@just-run/sources/references";
 import { home, namedRelease } from "@just-run/sources/sources";
+import { localManifest } from "@just-run/sources/project";
 import { hasOwnCommands, readAll, type FullManifest } from "@just-run/declarations/manifest";
-import { manifestState, saveState } from "./state.ts";
+import { manifestState, readStateFile, saveState } from "./state.ts";
 import { readText } from "@just-run/paths/text";
-import { planPackage } from "./package.ts";
+import { packageAlias, planPackage } from "./package.ts";
 import { checkName, moduleParts, object, plainObject, text } from "@just-run/contracts";
 import { withPnpm } from "@just-run/pnpm";
 import { candidateCommands, listEntries } from "@just-run/declarations/discovery";
@@ -224,9 +225,8 @@ export type AuthorBuild = (file: string, dist: string, feed: string) => Promise<
 
 // 只有显式目录允许构建。锁指向不可变的本机发行清单，更新和补件无需再信任作者目录。
 async function installAuthor(dir: string, consumer: string, state: Awaited<ReturnType<typeof manifestState>>, old: Pins, buildAuthor: AuthorBuild) {
-  const author = await realpath(dir);
-  if (author === await realpath(home()).catch(absent)) throw new Error("请把 JR_HOME 设在作者目录之外，避免覆盖项目锁");
-  const file = join(author, "jr.yaml");
+  const file = await localManifest(resolve(dir, "jr.yaml"), home());
+  if (!file) throw new Error("请把 JR_HOME 设在作者目录之外，避免覆盖项目锁");
   if (!(await lstat(file).catch(absent))?.isFile()) throw new Error(dir + "：作者目录需要普通文件 jr.yaml");
   const { doc, name } = await readAll(file);
   if ("artifacts" in doc) throw new Error(file + "：请用 global-jr install <发行清单文件> 直接安装");
@@ -576,10 +576,16 @@ function sourceTarget(id: string) {
   return { entry, alias, source };
 }
 
-// 点名撤销只读指定文件。批量协调扫描一次 bin，按变更前的绑定核对，不加载工具或旧宿主。
+function matchesDispatcher(source: string, ref: DependencyRef | undefined, pin: Pin | undefined) {
+  return !pin && ref !== undefined && (typeof ref === "string" || isPackageRef(ref)) && JSON.stringify(ref) === source;
+}
+
+// 点名撤销只读指定文件。批量协调扫描一次 bin，按原绑定认领，按候选绑定防止改指。
 async function previousCommands(
   file: string, pins: Pins, refs: Record<string, DependencyRef>,
-  scope: { only: string } | { active: Commands; affected?: ReadonlySet<string> },
+  scope: { only: string } | {
+    active: Commands; affected?: ReadonlySet<string>; nextRefs: Record<string, DependencyRef>; nextPins: Pins;
+  },
 ) {
   const only = "only" in scope ? scope.only : undefined;
   function affected(name: string, alias: string) {
@@ -622,18 +628,16 @@ async function previousCommands(
     const { alias, source } = target;
     if (!affected(name, alias)) continue;
     const ref = refs[alias];
-    if (!ref) {
-      if ("only" in scope) throw new Error("缺少原绑定 plugins." + alias);
-      // 旧脚本按别名分派。缺声明时不能认领它，也不能让新来源借它执行。
-      const next = scope.active.get(name);
-      if (next?.alias === alias && (!("entry" in next) || next.source !== source) && managedLink(name, link, target)) {
-        throw new Error(path + "：缺少原绑定 plugins." + alias + "，新来源会接管原命令。请确认 JR_HOME，备份文件，"
+    if (!matchesDispatcher(source, ref, pins[alias])) {
+      const reason = ref ? "plugins." + alias + " 的来源与链接不符" : "缺少原绑定 plugins." + alias;
+      if ("only" in scope) throw new Error(reason);
+      // 脚本按别名分派，异源以后才导出同名命令也会接管它。无关操作和移除异源仍可进行。
+      const next = scope.nextRefs[alias];
+      if (next && (!scope.affected || scope.affected.has(alias))
+        && !matchesDispatcher(source, next, scope.nextPins[alias]) && managedLink(name, link, target)) {
+        throw new Error(path + "：" + reason + "，新来源会接管原命令。请确认 JR_HOME，备份文件，"
           + "按可信记录核对来源，获准恢复原绑定后重新比对完整正文，吻合才执行 global-jr unlink " + name);
       }
-      continue;
-    }
-    if (pins[alias] || !(typeof ref === "string" || isPackageRef(ref)) || JSON.stringify(ref) !== source) {
-      if (only) throw new Error("plugins." + alias + " 的来源与链接不符");
       continue;
     }
     const owned = managedLink(name, link, target);
@@ -702,36 +706,15 @@ function managementLocation(location: string | ManagementLocation): ManagementLo
   return location;
 }
 
-// 新项目和 JR_HOME 都可能尚未创建。只有确实缺失的路径段可补回；失效链接必须报错。
-async function realDirectory(path: string) {
-  let parent = path;
-  while (!await lstat(parent).catch(absent)) {
-    const next = dirname(parent);
-    if (next === parent) throw new Error(path + "：找不到已有目录");
-    parent = next;
-  }
-  const root = await realpath(parent);
-  const info = await stat(root, { bigint: true });
-  if (!info.isDirectory()) throw new Error(parent + "：需要目录");
-  const rest = relative(parent, path);
-  return { path: resolve(root, rest), dev: info.dev, ino: info.ino, rest: windows ? rest.toLowerCase() : rest };
-}
-
 async function projectManifest(path: string) {
   const file = resolve(path);
-  const root = dirname(file);
   const global = home();
   const hint = "如需操作全局环境，请确认授权后省略 consumerManifest";
-  if (!sameLocation(root, global)) {
-    try {
-      const project = await realDirectory(root);
-      const base = await realDirectory(global);
-      // 同一目录可有不同挂载路径；只有待创建的剩余路径也相同时才是同一目标。
-      const sameDirectory = project.dev === base.dev && project.ino === base.ino && project.rest === base.rest;
-      if (!sameDirectory && !sameLocation(project.path, base.path)) return join(project.path, basename(file));
-    } catch (cause) {
-      throw new Error(file + "：无法核实项目目录与全局目录 " + global + "，请检查路径、链接和权限", { cause });
-    }
+  try {
+    const project = await localManifest(file, global);
+    if (project) return project;
+  } catch (cause) {
+    throw new Error(file + "：无法核实项目目录与全局目录 " + global + "，请检查路径、链接和权限", { cause });
   }
   throw new Error(file + "：consumerManifest 不能指向全局环境 " + global + "；" + hint);
 }
@@ -771,25 +754,24 @@ export async function manageDependencies(
     if (consumerManifest === undefined) await checkDirectory(root, root);
   }
   const lock = join(dirname(file), "jr.lock");
-  let original = await readText(file);
-  if (consumerManifest !== undefined && original === undefined && command !== "add"
+  let original = await readStateFile(file);
+  if (consumerManifest !== undefined && original.text === undefined && command !== "add"
     && (command === "use" || !await regularFile(join(dirname(file), "package.json")))) {
     throw new Error(file + "：找不到项目清单");
   }
-  let state = await manifestState(file, original);
+  let state = await manifestState(file, original.text);
   // install <发行> 只预取。命中包别名（可带 @版本）时，先取锁重读，再核对包和模块。
   if (consumerManifest === undefined && targetedInstall) {
-    const split = targetedInstall.indexOf("@", 1);
-    const ref = state.refs[split > 0 ? targetedInstall.slice(0, split) : targetedInstall];
+    const ref = state.refs[packageAlias(targetedInstall)];
     if (ref && isPackageRef(ref)) {
       await lockGlobal();
-      original = await readText(file);
-      state = await manifestState(file, original);
+      original = await readStateFile(file);
+      state = await manifestState(file, original.text);
     }
   }
   const runtime = checkRuntime(state.doc.runtime, file);
-  const previous = await readText(lock);
-  const old = consumerPins(lock, previous);
+  const previous = await readStateFile(lock);
+  const old = consumerPins(lock, previous.text);
   const pnpm = await planPackage(file, state, old, command, input);
   const plugins: Pins = Object.assign(Object.create(null), target ? old : {});
   const manifests: string[] = [];
@@ -864,10 +846,10 @@ export async function manageDependencies(
     const { next, definition } = await state.render({ refreshData: !!pnpm });
     // runtime 也可能引用本次改写的 plugins 字段，不只受 pnpm 写入影响。
     if (definition.runtime !== runtime) checkRuntime(definition.runtime, file);
-    const result = frozenLockfile || digest(old) === digest(plugins) ? previous : JSON.stringify({ plugins }, null, 2);
+    const result = frozenLockfile || digest(old) === digest(plugins) ? previous.text : JSON.stringify({ plugins }, null, 2);
     async function save() {
       await checkTarget();
-      return saveState(file, original, next, lock, previous, result);
+      return saveState(original, next, previous, result);
     }
     const removed = Object.keys(state.refs).filter(alias => !Object.hasOwn(definition.refs, alias));
     let active: Commands | undefined;
@@ -900,7 +882,9 @@ export async function manageDependencies(
         }
       }
       await checkTarget();
-      const before = await previousCommands(file, old, state.refs, { active, affected });
+      const before = await previousCommands(file, old, state.refs, {
+        active, affected, nextRefs: definition.refs, nextPins: plugins,
+      });
       await changeLinks(root, before, active, [], save);
     } else {
       await save();

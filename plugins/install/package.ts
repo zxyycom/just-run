@@ -102,6 +102,12 @@ async function addition(file: string, target: string, state: State, old: Pins) {
   }
 }
 
+// 全局互斥和包安装必须按同一别名判断是否会写入 pnpm 项目。
+export function packageAlias(target: string) {
+  const split = target.indexOf("@", 1);
+  return split > 0 ? target.slice(0, split) : target;
+}
+
 // undefined 表示 JR 自行处理（含纯清单目录）。有目标时绝不把未绑定的 install 改成 pnpm add。
 export async function planPackage(
   file: string, state: State, old: Pins, command: Pnpm["operation"] | "use",
@@ -129,8 +135,7 @@ export async function planPackage(
       selectedAlias = aliases.get(name)?.[0] ?? available(state, old, name.slice(name.lastIndexOf("/") + 1));
     }
   } else if (target) {
-    const split = target.indexOf("@", 1);
-    const alias = split > 0 && (command === "install" || command === "use") ? target.slice(0, split) : target;
+    const alias = command === "install" || command === "use" ? packageAlias(target) : target;
     const ref = state.refs[alias];
     if (!ref && Object.hasOwn(state.plugins, alias)) throw new Error(alias + "：已有同名模块，请更换别名");
     if (ref && isPackageRef(ref)) {

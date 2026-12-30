@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { lstat, open, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { absent, regularFile } from "@just-run/paths";
 import { readText } from "@just-run/paths/text";
@@ -132,19 +132,27 @@ function sameFile(a?: BigIntStats, b?: BigIntStats) {
   return a?.dev === b?.dev && a?.ino === b?.ino;
 }
 
-// 正向与回滚都先准备好临时文件。刷盘期间即使换入同内容的文件也不能覆盖。
-async function replaceChecked(
-  file: string, expected: string | undefined, info: BigIntStats | undefined, next: string | undefined,
-) {
-  async function check() {
-    const text = await readText(file);
-    const current = await regularFile(file);
-    if (text !== expected || !sameFile(info, current) || info?.ctimeNs !== current?.ctimeNs) {
-      throw new Error(file + "：写入期间文件已变化，请保留现场并核对声明和锁");
-    }
+// 规划和撤链期间文件也可能被换入，不能等到保存时才认领路径上的文件。
+export async function readStateFile(file: string) {
+  const info = await regularFile(file);
+  return { file, info, text: info && await readFile(file, "utf8") };
+}
+
+type StateFile = Awaited<ReturnType<typeof readStateFile>>;
+
+async function checkStateFile({ file, info, text }: StateFile) {
+  const current = await readText(file);
+  const now = await regularFile(file);
+  if (current !== text || !sameFile(info, now) || info?.ctimeNs !== now?.ctimeNs) {
+    throw new Error(file + "：写入期间文件已变化，请保留现场并核对声明和锁");
   }
+}
+
+// 正向与回滚都先准备好临时文件。刷盘期间即使换入同内容的文件也不能覆盖。
+async function replaceChecked(before: StateFile, next: string | undefined) {
+  const { file } = before;
   if (next === undefined) {
-    await check();
+    await checkStateFile(before);
     await unlink(file);
     return;
   }
@@ -158,7 +166,7 @@ async function replaceChecked(
       await handle.sync();
     }
     if (!sameFile(staged, await regularFile(tmp))) throw new Error(tmp + "：临时文件已变化");
-    await check();
+    await checkStateFile(before);
     await rename(tmp, file);
   } catch (cause) {
     if (staged) {
@@ -174,26 +182,22 @@ async function replaceChecked(
   return written;
 }
 
-async function publish(file: string, before: string | undefined, info: BigIntStats | undefined, next: string) {
-  const written = await replaceChecked(file, before, info, next);
-  return async () => { await replaceChecked(file, next, written, before); };
+async function publish(before: StateFile, next: string) {
+  const info = await replaceChecked(before, next);
+  return async () => { await replaceChecked({ file: before.file, text: next, info }, before.text); };
 }
 
 // 锁发布失败时在此恢复声明；发布成功后交给链接操作按相反次序撤销。
 export async function saveState(
-  file: string, original: string | undefined, next: string | undefined,
-  lock: string, previous: string | undefined, result: string | undefined,
+  manifest: StateFile, next: string | undefined, lock: StateFile, result: string | undefined,
 ) {
-  const manifestInfo = await regularFile(file);
-  const lockInfo = await regularFile(lock);
-  if (await readText(file) !== original || await readText(lock) !== previous) {
-    throw new Error(file + "：清单或锁已被修改，请重试");
-  }
+  await checkStateFile(manifest);
+  await checkStateFile(lock);
   const undo: (() => Promise<void>)[] = [];
-  if (next !== undefined && next !== original) undo.push(await publish(file, original, manifestInfo, next));
-  if (result === undefined || previous === result) return undo;
+  if (next !== undefined && next !== manifest.text) undo.push(await publish(manifest, next));
+  if (result === undefined || lock.text === result) return undo;
   try {
-    undo.push(await publish(lock, previous, lockInfo, result));
+    undo.push(await publish(lock, result));
     return undo;
   } catch (cause) {
     if (undo.length) {
@@ -201,7 +205,8 @@ export async function saveState(
         await undo[0]();
       } catch (rollback) {
         const reason = cause instanceof Error ? cause.message : "写锁失败";
-        throw new AggregateError([cause, rollback], reason + "；" + file + "：无法恢复原声明，请保留现场并核对清单和 " + lock, { cause });
+        throw new AggregateError([cause, rollback],
+          reason + "；" + manifest.file + "：无法恢复原声明，请保留现场并核对清单和 " + lock.file, { cause });
       }
     }
     throw cause;

@@ -60,13 +60,12 @@ test("路径和选项对象均不能把项目操作指向全局清单或目录�
   const input = {
     install: {}, add: { target: file("other") }, use: { target: await release(put) }, update: marker, remove: marker,
   };
+  // 两种参数形式共用目标检查；用 remove 单独对照传参形式和目录别名。
+  for (const command of ["install", "add", "use", "update", "remove"] as const) {
+    await assert.rejects(manageDependencies(command, input[command], manifest), /全局.*省略.*consumerManifest/, command);
+  }
   for (const consumerManifest of [manifest, file("alias/jr.yaml")]) {
-    for (const location of [consumerManifest, { consumerManifest }]) {
-      for (const command of ["install", "add", "use", "update", "remove"] as const) {
-        await assert.rejects(manageDependencies(command, input[command], location), /全局.*省略.*consumerManifest/,
-          command + " " + JSON.stringify(location));
-      }
-    }
+    await assert.rejects(manageDependencies("remove", marker, { consumerManifest }), /全局.*省略.*consumerManifest/);
   }
   const buildAuthor = t.mock.fn(async () => { throw new Error("误启动构建"); });
   await assert.rejects(manageDependencies("install", input.add, { consumerManifest: manifest, buildAuthor }), /全局/);
@@ -187,6 +186,34 @@ test("丢失声明的链接不妨碍无关接入，但不能让同别名同命�
   assert.equal(await readFile(link, "utf8"), edited);
 });
 
+test("不能分阶段接管旧链接：同别名的异源即使只导出 other 也不能接入", async t => {
+  const { file, put, manifest, link, body } = await linked(t);
+  const empty = "plugins: {}\n";
+  await writeFile(manifest, empty);
+  await put("other/jr.yaml", { name: "marker", exports: { cli: { other: "main.mjs" } } });
+  await put("other/main.mjs", 'console.log("other");');
+  await assert.rejects(manageDependencies("add", { target: file("other") }), /plugins\.marker.*恢复.*原绑定/);
+  assert.equal(await readFile(manifest, "utf8"), empty);
+  assert(!existsSync(file("home/jr.lock")));
+  assert.deepEqual(await readFile(link), body);
+});
+
+test("不能分阶段接管旧链接：已有异源绑定新增 stamp 后拒绝更新，仍允许无关接入和移除异源", async t => {
+  const { put, manifest, link, body } = await linked(t);
+  const plugins = { marker: "../other/jr.yaml" };
+  await writeFile(manifest, JSON.stringify({ plugins }));
+  const other = { name: "marker", exports: { cli: { other: "main.mjs" } } };
+  await put("other/jr.yaml", other);
+  await put("other/main.mjs", 'console.log("other");');
+  await manageDependencies("use", { target: await release(put) });
+  const original = await readFile(manifest);
+  await put("other/jr.yaml", { ...other, exports: { cli: { ...other.exports.cli, stamp: "main.mjs" } } });
+  await assert.rejects(manageDependencies("update", marker), /plugins\.marker.*恢复.*原绑定/);
+  assert.deepEqual(await readFile(manifest), original);
+  await manageDependencies("remove", marker);
+  assert.deepEqual(await readFile(link), body);
+});
+
 function runLink(path: string, link: string) {
   const result = spawnSync(windows ? process.env.ComSpec! : link, windows ? ["/d", "/c", relative(path, link)] : [], {
     cwd: path, encoding: "utf8", timeout: 45_000,
@@ -248,8 +275,9 @@ test("旧 project run 链接在入口和源码失效后仍可撤销，保留原�
   assert.deepEqual(await readFile(manifest), original);
 });
 
-test("全局包操作在启动 pnpm 前拒绝显式目标，包撤下导出后仍能撤销原链接", async t => {
-  const { home, file, put, cleanup } = await projectWorkspace(t);
+async function linkedPackage(t: TestContext) {
+  const workspace = await projectWorkspace(t);
+  const { home, file, put, cleanup } = workspace;
   await put("home/package.json", { dependencies: { "@lab/tool": "1.0.0" } });
   const manifest = await put("home/jr.yaml", { plugins: { marker: { package: "@lab/tool" } } });
   await put("home/node_modules/@lab/tool/package.json", { name: "@lab/tool", version: "1.0.0" });
@@ -265,6 +293,11 @@ test("全局包操作在启动 pnpm 前拒绝显式目标，包撤下导出后�
   if (windows) await put("fake/node_modules/pnpm/bin/pnpm.mjs",
     'import { writeFileSync } from "node:fs"; writeFileSync(process.env.JR_HOME + "/started", "");');
   else await fs.chmod(await put("fake/pnpm", '#!/bin/sh\n: > "$JR_HOME/started"\n'), 0o755);
+  return { ...workspace, manifest, pkg, link, body };
+}
+
+test("全局包操作在启动 pnpm 前拒绝显式目标，包撤下导出后仍能撤销原链接", async t => {
+  const { manifest, file, pkg, link, body } = await linkedPackage(t);
   await assert.rejects(manageDependencies("install", {}, manifest), /全局.*consumerManifest/);
   assert(!existsSync(file("home/started")));
   assert.deepEqual(await readFile(link), body);
@@ -392,6 +425,34 @@ function beforePublish(t: TestContext, { cleanup }: Workspace, file: string, obs
   t.after(() => assert(reached, "未在发布前观察到 " + file));
 }
 
+for (const name of ["jr.yaml", "jr.lock"]) {
+  test("全局 remove 撤链后同字节替换 " + name + "，保留外来文件并恢复旧链接", async t => {
+    const workspace = await projectWorkspace(t);
+    const { file, cleanup } = workspace;
+    const { link, lock, saved, body } = await linkedRelease(workspace);
+    const manifest = file("home/jr.yaml");
+    const original = await readFile(manifest);
+    const target = file("home/" + name);
+    const replacement = file("replacement");
+    await fs.copyFile(target, replacement);
+    const { ino } = await stat(replacement, { bigint: true });
+    assert.notEqual(ino, (await stat(target, { bigint: true })).ino);
+    const unlink = fs.unlink;
+    const stub = t.mock.method(fs, "unlink", async (path: string) => {
+      await unlink(path);
+      if (path === link) await rename(replacement, target);
+    });
+    cleanup.defer(() => { stub.mock.restore(); syncBuiltinESMExports(); });
+    syncBuiltinESMExports();
+    await assert.rejects(manageDependencies("remove", extra), error =>
+      error instanceof Error && error.message.includes(target) && /变化/.test(error.message));
+    assert.equal((await stat(target, { bigint: true })).ino, ino);
+    assert.deepEqual(await readFile(manifest), original);
+    assert.deepEqual(await readFile(lock), saved);
+    assert.deepEqual(await readFile(link), body);
+  });
+}
+
 test("全局 remove 途中竞争 link 必须失败，不能在绑定移除后留下孤链", { timeout: 15_000 }, async t => {
   const workspace = await projectWorkspace(t);
   const { file } = workspace;
@@ -433,6 +494,30 @@ test("全局 update 途中可执行的发行直链与查询版本一致，允许
   assert.equal(run(), "2");
 });
 
+test("全局写入期间按别名安装包须互斥，预取发行版仍可用且不改绑定", { timeout: 15_000 }, async t => {
+  const workspace = await linkedPackage(t);
+  const { manifest, link, body, file, put } = workspace;
+  const original = await readFile(manifest);
+  const target = await release(put);
+  await put("other/jr.yaml", { name: "other" });
+  beforePublish(t, workspace, manifest, async () => {
+    for (const alias of ["marker", "marker@2.0.0"]) {
+      await assert.rejects(manageDependencies("install", { target: alias }), /全局.*重试/, alias);
+    }
+    assert(!existsSync(file("home/started")));
+    const prefetched = await manageDependencies("install", { target });
+    const expected = { name: "extra", version: "1.0.0" };
+    assert.partialDeepStrictEqual(prefetched, expected);
+    assert("manifests" in prefetched);
+    await rename(file("feed"), file("offline"));
+    assert.partialDeepStrictEqual(parse(await readFile(prefetched.manifests[0], "utf8")), expected);
+    assert.deepEqual(await readFile(manifest), original);
+    assert(!existsSync(file("home/jr.lock")));
+    assert.deepEqual(await readFile(link), body);
+  });
+  await manageDependencies("add", { target: file("other") });
+});
+
 test("全局写入排斥同一 Home 的 unlink 和安装，其他 Home 和普通项目仍可写", { timeout: 15_000 }, async t => {
   const workspace = await linked(t);
   const { home, put, file, manifest, link, body } = workspace;
@@ -455,6 +540,24 @@ test("全局写入排斥同一 Home 的 unlink 和安装，其他 Home 和普通
   }
   assert.deepEqual(await readFile(link), body);
   await manageDependencies("unlink", stamp);
+});
+
+test("换版途中 JR_HOME 改变，恢复原 Home 的锁和直链，不在新 Home 发布", async t => {
+  const workspace = await projectWorkspace(t);
+  const { home, file, put } = workspace;
+  const { link, lock, saved, body } = await linkedRelease(workspace);
+  await release(put, 2);
+  const other = file("other");
+  await fs.mkdir(other);
+  beforePublish(t, workspace, lock, async () => { process.env.JR_HOME = other; });
+  try {
+    await assert.rejects(manageDependencies("update", extra), /JR_HOME.*变化/);
+  } finally {
+    process.env.JR_HOME = home;
+  }
+  assert.deepEqual(await readFile(lock), saved);
+  assert.deepEqual(await readFile(link), body);
+  assert.deepEqual(await readdir(other), []);
 });
 
 test("换版链接中途写失败时恢复原版启动文件和锁", async t => {

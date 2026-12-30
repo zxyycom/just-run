@@ -8,11 +8,31 @@ import { deliveryPath, extractDelivery, type Delivery } from "./archive.ts";
 import { checkDeliveryNode, deliveryTarget, portableFile } from "./targets.ts";
 import { discardDeliveryDirectory, installTree } from "./managed.ts";
 
-const help = `用法：node install.mjs --source <JR发行清单> --dir <目录> [--upgrade]
-      node install.mjs --from <交付包路径或HTTPS地址> --dir <目录> [--upgrade] [--port <值>] [--data <值>]
-      node 应用.install.mjs --dir <目录> [--upgrade] [--port <值>] [--data <值>]
-本地离线安装从指定包取得全部制品。应用首次安装可用 --port 和 --data 指定现场覆盖。
-升级保留现场设置；升级前停止目标目录的进程并暂停其他写入。`;
+const help = `用法：先核验安装器和交付包的来源。首次安装用 --dir 指定新路径或空目录。
+
+JR 离线包（自带安装器，只需 --dir）
+  以 JR 发行附件为例：在可信的同版 SHA256SUMS.txt 中找到本包对应的条目，
+  确认 SHA-256 一致后，只需这个包即可安装。
+  把包放在项目外，在包所在目录运行，按实际情况替换包名和安装目录：
+  node ./just-run.install.mjs --dir ./tools/jr
+  安装成功时退出码为 0，可能没有输出。
+  完整 JR 的离线用法见 --dir 指定目录下的 README.md。
+  使用默认命令环境时，可进入安装目录自检：
+  cd ./tools/jr
+  node ./just-run.min.mjs check
+  确认 ok 为 true，entry 指向本次安装的入口，readme 指向上述说明。
+
+独立安装器（--source 和 --from 二选一）
+  node ./install.mjs --source <JR 发行清单> --dir <目录>
+  node ./install.mjs --from <交付包路径或 HTTPS 地址> --dir <目录>
+
+应用离线包（自带安装器）
+  node ./app.install.mjs --dir ./app
+  应用入口是安装目录下的 start.mjs，安装时不会启动。
+  仅应用首装（含 --from）可用 --port <值>、--data <值> 覆盖允许修改的设置。
+
+原地升级：先停止目标目录的进程并暂停其他写入。
+  用 --dir 指定原目录并加 --upgrade。升级保留现场设置。`;
 
 type Options = { directory: string; source?: string; from?: string; upgrade: boolean; port?: string; data?: string };
 function parse(args: string[]): Options | undefined {

@@ -21,15 +21,45 @@
 ```sh
 node ./just-run.install.mjs --dir ./tools/jr
 cd tools/jr
+```
+
+**已有完整安装**：在项目外的安装目录（上例为 `tools/jr/`）自检并统计标题长度。只需 Node，无需联网或修改 PATH。
+
+```sh
 node ./just-run.min.mjs check
+cd examples/command-tree
+node ../../just-run.min.mjs notes count "Quick start"
+```
+
+`check` 返回 `ok: true` 和本版 README 的路径。`notes count` 去掉首尾空白后统计字符数，示例输出 `11`。标题只含字母、数字和空格时，替换 `Quick start` 再运行最后一行。
+
+在 `examples/command-tree/` 找不到 `notes`，请[核对调用名](plugins/launcher/README.md#临时使用两个命令)；
+在安装目录找不到 `check` 或 `run`，请[检查全局命令环境](plugins/launcher/README.md#检查运行环境)。
+
+### 用请求文件传入标题
+
+若仍在 `examples/command-tree/`，先执行 `cd ../..`。从安装目录运行随附的[笔记请求 `count.yaml`](examples/command-tree/count.yaml)：
+
+```sh
 node ./just-run.min.mjs run --in ./examples/command-tree ./examples/command-tree/count.yaml
 ```
 
-`check` 返回 `ok: true` 和本版 README 的路径。最后一条命令运行随附的[笔记请求](examples/command-tree/count.yaml)，返回 `[{"id":"default","result":11}]`。这些命令只用 Node，不需要联网或修改 PATH。
+请求中的标题是 `Quick start`，返回 `[{"id":"default","result":11}]`。
+
+要换标题，把 `count.yaml` 另存为安装目录上一级的 `title.yaml`（上例为 `tools/title.yaml`）。
+保留末行缩进，只把 `Quick start` 换成一行标题，不加外层引号。标题中的 `$`、引号和开头的 `-` 都照写。
+
+用 UTF-8 保存后，从安装目录执行：
+
+```sh
+node ./just-run.min.mjs run --in ./examples/command-tree ../title.yaml
+```
+
+查看回执中的 `result`，例如 `Why $5 Matters` 得到 `14`。
 
 ## 试用笔记工具
 
-后面的例子使用 `jr` 和 `global-jr`。如果按上面的步骤安装，留在 `tools/jr/`，按[临时使用两个命令](plugins/launcher/README.md#临时使用两个命令)设置当前终端即可。
+后面的例子使用 `jr` 和 `global-jr`。可在完整 JR 的安装目录[为当前终端临时设置这两个命令](plugins/launcher/README.md#临时使用两个命令)。
 
 从本版 README 所在目录把整个 [`examples/command-tree/`](examples/command-tree/jr.yaml) 复制到新的工作目录，保留 `examples/command-tree/` 这两层目录。接下来只改副本。从工作目录执行：
 

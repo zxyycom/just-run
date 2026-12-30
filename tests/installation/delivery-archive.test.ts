@@ -1,15 +1,42 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { chmod, mkdtemp, mkdtempDisposable, mkdir, readFile, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { extractArchive, writeArchive } from "../../plugins/delivery/archive.ts";
 import { main } from "../../plugins/delivery/install.ts";
 import { verifyInstallation } from "../../plugins/delivery/managed.ts";
+import { runScenario } from "../../plugins/extensions/development-probes/process.ts";
 
 const marker = "\n/* JR-DELIVERY-ARCHIVE-1\n";
+
+test("安装器 --help 给出 JR 离线包的直接安装命令、自检和随版用法入口", async () => {
+  const installer = join(import.meta.dirname, "../../plugins/delivery/install.ts");
+  const { stdout, stderr } = await runScenario(installer, ["--help"], AbortSignal.timeout(10_000));
+  assert.equal(stderr, "");
+
+  const text = stdout.split(/\r?\n/).map(line => line.trim().replace(/\s+/g, " ")).join("\n");
+  const install = /^node (?:\.\/)?just-run\.install\.mjs --dir (?!-)([^\s<>]+)$/m.exec(text);
+  assert(install, "安装器帮助缺少可直接执行的 JR 离线首装命令（--dir）");
+  const afterInstall = text.slice(install.index + install[0].length);
+  const check = /^node (\S+) check$/m.exec(afterInstall);
+  assert(check, "JR 首装示例后缺少 check 自检命令");
+  const beforeCheck = afterInstall.slice(0, check.index);
+  const cwd = /^cd (\S+)$/m.exec(beforeCheck)?.[1] ?? ".";
+
+  for (const path of [install[1], cwd, check[1]]) {
+    assert(!posix.isAbsolute(path) && !/[:\\]/.test(path), "示例应使用以 / 分隔的相对路径：" + path);
+  }
+  const base = "/example";
+  const target = posix.resolve(base, install[1]);
+  assert.notEqual(target, base, "安装包所在目录非空，不能用来首装");
+  assert.equal(posix.resolve(base, cwd, check[1]), posix.join(target, "just-run.min.mjs"),
+    "自检入口应指向 --dir 指定目录下的 just-run.min.mjs");
+  assert.match(beforeCheck, /README\.md/);
+  assert.match(afterInstall.slice(check.index), /\breadme\b/);
+});
 
 // 绕过写端的自动降级，让读端直接面对声明为通用的受限内容。
 async function writePayload(file: string, payload: object) {

@@ -1,1 +1,4 @@
-run: {$count: {text: "Quick start"}}
+run:
+  $count:
+    text: |-
+      Quick start

@@ -8,7 +8,7 @@
 
 - **本地项目**：在使用方根目录加 `--in .`。指定目录时不向上找。若实际指向全局目录（包括目录链接或联接），命令非零退出，不会改按全局执行。
   命令参数中的相对路径仍从工作目录解析。新建纯 JR 项目时，在空目录的 `jr.yaml` 写 `plugins: {}`。
-- **全局环境**：省略 `--in`，管理 `JR_HOME`（默认 `~/.jr`）下的项目，即使工作目录里有清单。切换全局 JR 版本前，为该目录下的[具名实例](../../service/docs/operations/instances.md)逐一[核对状态兼容性](../../service/docs/operations/recovery.md#升级和回退)。
+- **全局环境**：省略 `--in`，管理 `JR_HOME`（默认 `~/.jr`）下的项目，即使工作目录里有清单。更换该 Home 绑定的 JR 发行版前，为其[具名实例](../../service/docs/operations/instances.md)逐一[核对状态兼容性](../../service/docs/operations/recovery.md#升级和回退)。
 
 只有 `package.json` 的项目可用 `add`、`install`、`update`、`remove`。按目录调用 `use`、`deps`、`show` 和 `exec` 需要 `jr.yaml`。请求和 Node 调用的使用方参数不同，见[选择入口](../README.md#获得写入授权后选入口)。
 

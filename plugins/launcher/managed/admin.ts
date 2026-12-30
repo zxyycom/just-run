@@ -1,11 +1,9 @@
-import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { absent } from "@just-run/paths";
+import { text } from "@just-run/contracts/values";
 import { readCatalog, readOptionalState } from "./store.ts";
 import { verifyHost } from "./verify.ts";
-import { text } from "@just-run/contracts/values";
 
 const usage = [
   "jr-admin status",
@@ -38,17 +36,8 @@ async function status(dir: string) {
   } catch (cause) {
     errors.push(cause instanceof Error ? cause.message : "读取默认引用失败");
   }
-  const pending = !!await lstat(join(dir, ".jr-switch-pending")).catch(absent);
-  let transaction;
-  if (pending) {
-    try {
-      transaction = await (await import("./transaction.ts")).transactionStatus(dir);
-    } catch (cause) {
-      errors.push(cause instanceof Error ? cause.message : "读取切换标记失败");
-    }
-  }
-  if (errors.length || pending) process.exitCode = 1;
-  return { dir, revision: catalog?.revision, pointer, hosts, pending, transaction, errors };
+  if (errors.length) process.exitCode = 1;
+  return { dir, revision: catalog?.revision, pointer, hosts, errors };
 }
 
 async function manage(dir: string, action: string, args: string[]) {

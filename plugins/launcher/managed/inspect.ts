@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { findManifest, home as defaultHome, localManifest } from "@just-run/sources/project";
 import { object } from "@just-run/contracts/values";
-import { readRevision } from "@just-run/paths/isolation";
 import { bindings, homeImpact } from "./impact.ts";
 import type { Call, State } from "./model.ts";
 import { createSelector } from "./select.ts";
@@ -67,10 +66,7 @@ export async function inspect(
 ) {
   const select = createSelector(dir);
   const homesToCheck = [...new Set(homes.map(path => resolve(path)))];
-  for (const home of homesToCheck) {
-    await snapshot.watch("revision:" + home, () => readRevision(home));
-    await snapshot.canonical(home);
-  }
+  for (const home of homesToCheck) await snapshot.canonical(home);
   const projectReports = [];
   for (const path of projects) {
     const cwd = resolve(path);

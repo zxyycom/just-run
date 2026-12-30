@@ -1,7 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkRevision, readRevision } from "@just-run/paths/isolation";
 import { home } from "@just-run/sources/project";
 import { stableBin, type Bin, type Call, type Choice, type State } from "./model.ts";
 import { createSelector } from "./select.ts";
@@ -45,8 +44,6 @@ export async function dispatch(dir: string, bin: Bin, args: string[]): Promise<v
   if (!(await stat(call.cwd)).isDirectory()) throw new Error("--jr-cwd 需要工作目录：" + call.cwd);
   call.cwd = await realpath(call.cwd);
 
-  const deploymentRevision = await readRevision(dir);
-  const homeRevision = await readRevision(call.home);
   let choice: Choice;
   let state: State | undefined;
   if (trial) {
@@ -61,8 +58,6 @@ export async function dispatch(dir: string, bin: Bin, args: string[]): Promise<v
   if (choice.entry === stableBin(dir, "jr") || choice.entry === stableBin(dir, "global-jr")) {
     throw new Error(choice.entry + "：宿主入口指回受管分派器，请重新准备安装");
   }
-  await checkRevision(dir, deploymentRevision);
-  await checkRevision(call.home, homeRevision);
   const globalEntry = follow ? stableBin(dir, "global-jr") : undefined;
   if (explain) {
     console.log(JSON.stringify({ ...choice, pointer: state?.pointer, catalogRevision: state?.catalog.revision, globalEntry }));

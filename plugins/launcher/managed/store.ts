@@ -1,6 +1,6 @@
-import { lstat, open, unlink } from "node:fs/promises";
+import { open, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { absent, checkDirectory } from "@just-run/paths";
+import { checkDirectory } from "@just-run/paths";
 import { readText } from "@just-run/paths/text";
 import { object } from "@just-run/contracts/values";
 import type { Catalog, Host, Pointer, State } from "./model.ts";
@@ -15,12 +15,6 @@ function record(value: unknown): value is Host {
     && named(value.root) && isAbsolute(value.root) && object(value.bins)
     && named(value.bins.jr) && isAbsolute(value.bins.jr)
     && named(value.bins["global-jr"]) && isAbsolute(value.bins["global-jr"]);
-}
-
-export async function ready(dir: string) {
-  if (await lstat(join(dir, ".jr-switch-pending")).catch(absent)) {
-    throw new Error(dir + "：存在未完成的切换，请从独立入口 jr-admin status 核查");
-  }
 }
 
 export async function readCatalog(dir: string): Promise<Catalog | undefined> {
@@ -53,7 +47,6 @@ export async function initialPointer(dir: string, id: string): Promise<Pointer |
 }
 
 export async function readOptionalState(dir: string): Promise<State | undefined> {
-  await ready(dir);
   const catalog = await readCatalog(dir);
   const file = join(dir, "default.json");
   const text = await readText(file);
@@ -64,7 +57,6 @@ export async function readOptionalState(dir: string): Promise<State | undefined>
     || !catalog.hosts.some(host => host.id === data.id)) {
     throw new Error(file + "：默认引用缺失或与集合不符，请用 jr-admin status 核查");
   }
-  await ready(dir);
   const { id, revision, previous } = data;
   return { catalog, pointer: { id, revision, ...(previous ? { previous } : {}) } };
 }
@@ -80,7 +72,6 @@ export async function withDeploymentLock<T>(dir: string, run: () => Promise<T>):
   const { lockStore } = await import("@just-run/paths/lock");
   const lock = await lockStore(join(dir, "catalog.json"));
   try {
-    await ready(dir);
     return await run();
   } finally {
     await lock.unlock();

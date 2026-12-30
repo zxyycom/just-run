@@ -62,7 +62,7 @@ const admin = (...args: string[]) => invoke(root, bin("jr-admin"), args);
 const read = (path: string) => readFile(path, "utf8");
 const catalog = join(dir, "catalog.json");
 const pointer = join(dir, "default.json");
-assert.partialDeepStrictEqual(admin("status"), { dir, hosts: [], pending: false, errors: [] });
+assert.partialDeepStrictEqual(admin("status"), { dir, hosts: [], errors: [] });
 
 async function prepare(version: string) {
   const name = "just-run-" + version + ".tgz";
@@ -302,10 +302,11 @@ for (const target of [b, initial]) {
     home, before: { entry: before.bins["global-jr"] }, after: { entry: target.bins["global-jr"] },
     links: [{ file, status: label }],
   })));
+  assert.deepEqual(await snapshot(), kept, "预览不应改写集合、入口、声明、锁或链接");
   plan.apply();
   const status = admin("status");
   assert.partialDeepStrictEqual(status, {
-    revision: originalStatus.revision, pointer: { id: target.id, previous: before.id }, pending: false, errors: [],
+    revision: originalStatus.revision, pointer: { id: target.id, previous: before.id }, errors: [],
   });
   assert(object(status.pointer));
   const revision = text(status.pointer.revision, "默认修订");

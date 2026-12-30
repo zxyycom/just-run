@@ -1,6 +1,6 @@
 # 用受管入口选择 JR 宿主
 
-同一部署的 `jr` 可按项目启动不同的本机安装，`global-jr` 默认启动该部署的默认版。`jr-admin` 独立管理这些安装。
+同一部署的 `jr` 可按项目启动不同的本机安装，`global-jr` 默认启动该部署的默认版。用 `jr-admin` [加入可选安装](#预览并加入)或[切换与回退默认版](#切换与回退默认版)。
 只想用一份指定的 JR，直接调用[普通包](../../../docs/composition/tools.md#使用项目安装的-jr)、源码或单文件即可。它们不读取受管选择，也不提供下面的受管参数。
 
 ## 找到部署
@@ -16,8 +16,8 @@ global="$deploy/bin/global-jr"
 "$admin" status
 ```
 
-核对 `dir`。首次部署 `hosts` 为空，先[准备候选](#准备候选)；已有安装时查 `hosts[].ok`、集合 `revision` 和默认 `pointer.id`，可直接[从项目子目录核对选版](#从项目子目录核对选版)。
-`status` 只核查已加入的安装，未加入的候选要保留 `prepare` 返回的 `id`。出现错误或 `pending: true` 时先[核查现场](#中断和重备)。
+先核对 `dir` 和 `errors`。有错误时先[核查现场](#中断和重备)。`hosts` 只列已加入的安装；空白部署先[准备候选](#准备候选)。
+已有安装时，查 `hosts[].ok`、集合修订 `revision`、默认身份 `pointer.id` 和默认引用修订 `pointer.revision`，再[从项目子目录核对选版](#从项目子目录核对选版)。
 
 ## 准备候选
 
@@ -52,11 +52,12 @@ global="$deploy/bin/global-jr"
 ```
 
 `add`、`switch` 和 `rollback` 不带 `--confirm` 时都只预览。可重复传 `--project` 和 `--home`。
-不传项目就不评估任何项目；省略 Home 才取 `JR_HOME` 或默认的 `~/.jr`。这些参数限定**检查范围**，共用部署的其他目录和 Home 也会受影响。
+不传项目就不评估任何项目；省略 Home 才取 `JR_HOME` 或默认的 `~/.jr`。这些参数只限定**检查范围**。项目和 Home 都是只读的，共用部署的其他调用方也可能改选宿主。
 
-1. 看 `changed`、`target` 和 `writes`。首次发布默认引用 `default.json` 和集合 `catalog.json`；已加入同一安装时无需再写。
+1. 看 `changed`、`target` 和 `writes`。首次加入先写默认引用 `default.json`，再发布集合 `catalog.json`。无变化时 `writes` 为空，无需确认。
 2. 对照 `projects` 和 `homes` 的 `before`、`after`，查宿主身份、入口、命令来源和 `providers` 中的兼容要求。核对 `links` 中的[固定、跟随与直达入口](../../install/docs/commands.md#让短命令跟随默认版)。
-3. 查看 `unassessed`。预览是静态判断，不探活服务，也不能证明某个动作可执行。遇到冲突、未知或未评估的重要调用方，先补查；不要把拿到 `token` 当成通过。取消时停在这里。
+3. `homes[].service.next` 只根据全局声明和锁推断启动来源。预览不探活，`online` 为 `unknown`。
+4. 查看 `unassessed`。遇到冲突、未知或未评估的重要调用方，先补查。拿到 `token` 不代表动作兼容；取消时停在预览。
 
 取得本次改动授权后，把**这次**返回的 `token` 赋给 `token`，用相同参数确认。下面是首次加入：
 
@@ -65,7 +66,8 @@ global="$deploy/bin/global-jr"
 "$admin" status
 ```
 
-有变化时确认结果应为 `applied: true`。对照 `published` 和 `status` 的修订及默认身份。重验失败时重新预览并审阅差异。
+有变化时，`jr-admin` 取得部署独占锁，重新核对集合与默认引用的修订、安装和预览所用的项目与 Home 资料，再校验 `token`。重验失败时重新预览并审阅差异。
+发布成功应见 `applied: true`，对照 `published` 和 `status` 的修订及默认身份。无变化时 `applied: false`，不写入。
 
 **以后只增加可选安装**：重新准备、试用，把 `candidate` 换成新身份。去掉 `--initial`，先运行下列第一条，审阅后用新 `token` 执行第二条。
 
@@ -99,7 +101,7 @@ global="$deploy/bin/global-jr"
 | 没有直接声明、没有项目或命中全局根及其别名 | `default`：选默认版。没有直接声明就不查锁 |
 | 受管 `global-jr` | `default`：跳过项目选版，按全局环境找命令 |
 
-锁损坏、缺成员、声明不符、无匹配、歧义或安装核验失败都会停止。核对当前成员的声明和锁；本地压缩包的 `file:` 来源要与准备时的绝对路径一致。选版不运行项目里的 bin、pnpm 或安装钩子。
+锁损坏、缺成员、声明不符、无匹配、歧义或安装核验失败都会停止。核对当前成员的声明和锁；本地压缩包的 `file:` 来源要与准备时的绝对路径一致。选版和解释都离线进行，不运行项目里的 bin、pnpm 或安装钩子。
 
 坏项目中可用上面的 `global-jr` 自检绕行。`jr` 即便用了默认宿主，仍按[最近项目找命令](../README.md#确认用的是哪一份-jr)，缺命令不回退。`global-jr run` 或 `--in` 仍可[操作项目](../../../docs/composition/tools.md#选择操作范围)。
 
@@ -124,31 +126,47 @@ jr-try --jr-explain
 
 ## 切换与回退默认版
 
-把 `candidate` 设为已加入的目标身份。沿用[预览与确认规则](#预览并加入)，每组第一条只读，核对后再把它的 `token` 交给第二条。
+`switch` 和 `rollback` **只替换本部署的 `default.json`**，保留旧安装和可选集合。
+
+- 下次调用时，受管 `global-jr`、按 `default` 选版的 `jr` 和显式跟随的短命令使用新默认版。
+- 按锁、范围或显式指定的宿主不变。固定链接和发行直链仍指向原入口。
+
+把 `candidate` 设为已加入的目标身份。沿用[预览与确认规则](#预览并加入)，每组第一条只读。核对 `target.id`；若有变化，`writes` 应只列出本部署的 `default.json`，再把本次 `token` 交给第二条。
 
 ```bash
 "$admin" switch "$candidate" --project "$project" --home "$root"
 "$admin" switch "$candidate" --project "$project" --home "$root" --confirm "$token"
 ```
 
-只改 `default.json`，保留旧安装和前值 `pointer.previous`。共用部署的受管全局入口、未指定宿主的默认调用和显式跟随的短命令转向新版。集合不变时，按锁或范围选中的宿主不变。
-
-要恢复上次的默认身份，先查 `status`，确认 `previous` 正是所需安装且仍可用。回退无需指定目标，必须重新预览：
+要恢复上次的默认身份，先查 `status`，确认 `pointer.previous` 正是所需安装且仍可用。`rollback` 只取这个前值，不接受目标参数，必须重新预览：
 
 ```bash
 "$admin" rollback --project "$project" --home "$root"
 "$admin" rollback --project "$project" --home "$root" --confirm "$token"
 ```
 
-回退也产生新修订，只保留一步前值。两种操作后都要查 `status`，在新终端按同一部署、项目和 Home [复验实际入口](#从项目子目录核对选版)。旧终端函数、PATH 和固定链接可能仍指向旧版。
+每次发布后用 `"$admin" status` 核对：`pointer.id` 为目标，`pointer.previous` 只保留刚替换的身份，`pointer.revision` 更新，集合 `revision` 不变。即使回到原版，旧确认也已失效。
 
-这里不提供换绑全局发行版、迁移旧链接或变更服务来源的联合操作。切换不会改写声明、依赖锁或链接，也不改变[具名实例](../../service/docs/operations/instances.md)的全局发行绑定，不重启实例。
+在新终端按同一部署、项目和 Home [复验实际入口](#从项目子目录核对选版)。若结果不符，先检查会话函数、PATH 和链接实际指向。
+
+### 分别管理 Home、插件、链接和服务
+
+切换和回退都不改 Home、插件绑定、锁或链接，也不重启服务。需要调整时，按任务选择入口：
+
+- 仅本次换 Home 用 [`--jr-home`](#按次指定版本和环境)；要改插件，先[选择使用方](../../install/docs/dependencies.md#选择使用方)，再按需[切换发行依赖](../../install/docs/releases.md#持久切换)。
+- 要让已有的源码或包短命令跟随默认版，先[核对归属并重建链接](../../install/docs/commands.md#重建旧链接)。
+- 具名实例下次启动仍按该 Home 的[全局发行绑定](../../service/docs/operations/instances.md#第一次启动)选宿主。要升级实例，先[核对恢复条件](../../service/docs/operations/recovery.md#升级和回退)。
 
 ## 中断和重备
 
-中断后用部署的绝对路径运行 `"$admin" status`，对照预览记录和原修订，核对默认身份、前值、集合、`pending` 和 `errors`。不要重放旧确认。若已发布，按新状态复验；确需撤回默认变更才[回退](#切换与回退默认版)。
+中断后用部署的绝对路径运行 `"$admin" status`，先看 `errors`，再对照预览核对集合、默认身份、前值和两项修订。若已发布，按新状态复验；确需撤回默认变更才[回退](#切换与回退默认版)。未发布时重新预览，不要重放旧确认。
 
-**首装只写出了默认引用**：若部署根缺少 `catalog.json`，且 `default.json` 仅含初始的 `id` 和 `revision`，先核对 `id` 与首装时保存的 `candidate` 完全一致，记下原修订。确认没有未完成标记或其他异常后，沿用原项目和 Home，重新预览：
+**首装只写出了默认引用**时，`status` 会报引用与集合不符，受管入口无法启动。先核对部署根，满足以下条件才续办：
+
+- `catalog.json` 缺失，`default.json` 仅含 `id` 和非空字符串 `revision`。
+- `id` 与首装保存的 `candidate` 完全一致。
+
+记下原修订，沿用原项目和 Home 重新预览：
 
 ```bash
 "$admin" add "$candidate" --initial --project "$project" --home "$root"
@@ -161,7 +179,7 @@ jr-try --jr-explain
 "$admin" status
 ```
 
-重验通过后只补集合。核对 `hosts` 中该安装的 `ok: true`，以及 `pointer.id`、`pointer.revision` 均与中断时一致。目标不符、含 `previous` 等额外字段、仍有未完成标记或其他状态不明时，保留现场和备份，不要改写默认引用或删除标记。
+重验通过后只补集合。核对 `hosts` 中该安装的 `ok: true`，以及 `pointer.id`、`pointer.revision` 均与中断时一致。目标不符、引用含 `previous` 等额外字段或状态不明时，保留现场和备份，不要改写默认引用。
 
 启动只复核命中安装的冻结锁、清单、双入口等静态材料，不逐个核验所有模块。保留受信原包、独立摘要、来源、冻结锁、依赖存储和元数据缓存。已有安装能启动不代表能在空存储恢复。
 

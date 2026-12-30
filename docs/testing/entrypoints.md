@@ -82,7 +82,15 @@ node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.t
 
 ### 核对受管入口
 
-先[隔离现场](strategy.md#隔离与证据)。从仓库根运行 `node --test tests/installation/host-selection.test.ts tests/installation/host-verification.test.ts tests/installation/managed-plan.test.ts`，分别核对选版、安装核验和预览发布。
+先[隔离现场](strategy.md#隔离与证据)。从仓库根运行选版、安装核验和[预览发布测试](../../tests/installation/managed-plan.test.ts)：
+
+```bash
+node --test tests/installation/host-selection.test.ts tests/installation/host-verification.test.ts tests/installation/managed-plan.test.ts
+```
+
+- **预览与确认**：预览和确认无变化的请求都不取写锁、不创建 Home。有变化时，占用部署锁再确认，发布应失败且默认引用不变。替换预览用的项目文件、编辑 Home 链接或更新集合后，旧凭据应失效。
+- **Home 只读**：在临时 Home 放入声明、锁、未知链接和实例配置。分别在预览、切换和回退后比对目录成员、文件身份、权限、修改时间和内容，均应保持原样。
+- **[首装中断](../../plugins/launcher/docs/managed.md#中断和重备)**：只留下含 `id` 和 `revision` 的初始引用，缺少集合。换目标或重放原确认都应失败。同目标重新预览并确认 `add --initial` 后，只补集合，默认引用原文不变。
 
 复跑[受管入口集成测试](../../tests/distribution/managed-host.integration.ts)时，准备以下输入：
 
@@ -102,13 +110,11 @@ node tests/distribution/managed-host.integration.ts "$deploy" "$packages"
 2. **选版**：同一工作区两成员直接锁定不同包，另备只有范围、没有直接要求的项目。从各自子目录运行 `jr --jr-explain`。
    再用项目命令记录宿主进程的 `process.argv[1]`、包版本和提供方标记。对照预录的真实入口。`global-jr check` 只能验证默认版的全局 bin。
 3. **反例**：只改一个成员锁中的原包摘要。该项目的解释与执行都应失败，项目命令和项目内假 bin 不得启动；其他成员和干净 Home 的全局自检仍成功。修复后用 `--jr-version` 指定另一安装，项目命令来源应不变。
-4. **加入与切换**：再准备一个范围内的更高版，预览后先不确认，复跑范围项目仍用原版；确认加入才改选。记录 `catalog.json`、`default.json`、各 Home 声明、锁与短命令内容。
-   只切默认时应只有 `default.json` 变化。回退恢复前值但修订不同，范围项目仍用新增版。重放旧确认应失败。
-5. **链接**：沿用[全局提供方对照](#核对全局短命令)，在两个 Home 分别建固定和[跟随链接](../../plugins/install/docs/commands.md#让短命令跟随默认版)。切换前后在锁定其他宿主的项目运行返回的文件，比较实际全局提供方、宿主入口、Home、工作目录和参数。仅跟随链接应换宿主，发行直链仍到原制品。
-
-[预览发布测试](../../tests/installation/managed-plan.test.ts)另验[首装中断](../../plugins/launcher/docs/managed.md#中断和重备)：仅留下含 `id`、`revision` 的初始引用，缺少集合。换目标应拒绝；同目标重新预览并确认后，应只补集合，默认引用原文不变。
-
-在 Linux 上用 [`node --test tests/installation/managed-transaction.test.ts`](../../tests/installation/managed-transaction.test.ts) 单独验证底层事务机制。这些实验不提供换绑全局发行版、迁移旧链接或变更服务来源的命令；`jr-admin rollback` 只回退默认引用。
+4. **加入**：准备范围内的更高版，先预览，复跑范围项目仍用原版。确认加入后应只更新 `catalog.json`，范围项目改选，`default.json` 原文不变。
+5. **链接**：在两个 Home 分别建固定和[跟随链接](../../plugins/install/docs/commands.md#让短命令跟随默认版)。在锁定其他宿主的项目中运行两条短命令，按[全局提供方对照](#核对全局短命令)记录提供方、宿主入口、Home、工作目录和参数。
+6. **切换和回退**：对同一组项目和 Home 依次预览并确认 [`switch` 和 `rollback`](../../plugins/launcher/docs/managed.md#切换与回退默认版)。每次 `writes` 都只列出 `default.json`。
+   逐次比对集合、部署入口、项目与 Home 的声明、锁和链接原文，应全部不变。复跑上一步，仅跟随链接应换宿主，发行直链仍到原制品。
+7. **核对回退**：`pointer.id` 恢复原值，`pointer.previous` 指向刚换下的安装，三次 `pointer.revision` 各不相同。范围项目仍用新增版，重放切换确认应失败。
 
 ### 核对全局短命令
 

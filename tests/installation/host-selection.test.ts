@@ -216,10 +216,6 @@ test("解释和失败不加载目标；实际 bin 接收标准流、业务参数
   const follow = run("global-jr", "--jr-follow", "link", "tool");
   assert.equal(follow.status, 23, follow.stderr);
   assert.deepEqual(JSON.parse(follow.stdout).args, ["--jr-managed-link", join(await realpath(path), "bin/global-jr"), "link", "tool"]);
-  await put("home/.jr-switch-pending", "pending");
-  const pending = run("global-jr", "check");
-  assert.equal(pending.status, 1);
-  assert.match(pending.stderr, /未完成/);
   await writeFile(b.bins.jr, "throw Error('unexpected import')");
   const tampered = run("global-jr", ...params, "check");
   assert.equal(tampered.status, 1);

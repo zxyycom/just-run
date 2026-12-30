@@ -112,14 +112,11 @@ global-jr run request.yaml
 
 ### 更换发行源
 
-**若只需切换终端默认 JR，在[受管部署](../../launcher/docs/managed.md)中操作即可。** 例如，预览显示某 Home 的 `service.next` 来源未知，不能据此认定换绑不会影响实例。核实[具名实例](../../service/docs/operations/instances.md)下次启动所需的全局绑定和[恢复条件](../../service/docs/operations/recovery.md#升级和回退)前，保留原绑定。
-
-`jr-admin` 不提供把换源、重建旧链接和改默认合成一次提交的操作。若要求中途不可见或失败后整组恢复，停在预览，不要串接下面的命令。`rollback` 只改默认引用，不能恢复全局声明、锁、链接或服务状态。
-
 - 按名称声明且未写 `source` 时，即使已有锁，也可用 `global-jr use marker@2.0.0 --source local --in .` 改选并写入来源。把 `use` 换成 `install` 只会预取。
 - 已声明 `source` 时，`--source` 不能与它冲突。要把同名绑定换成另一份发行清单，先核对新来源，确认可[移除旧绑定](dependencies.md#移除依赖与处理失败)后，再[启用新清单](#指定发行清单)。这是两次操作，第二步失败不会自动恢复原绑定。
 
-若更换的是 JR 本身，先[核对实例和备份](commands.md#全局启用-jr)，用独立于旧链接的入口[准备会话函数](../../launcher/README.md#临时使用两个命令)。移除旧绑定会撤销受管链接，启用新版后须[重新创建链接并核对实际入口](commands.md#全局启用-jr)。
+更换全局 JR 发行源会影响[具名实例下次启动](../../service/docs/operations/instances.md#第一次启动)。先[核对实例和备份](commands.md#全局启用-jr)，用独立于旧链接的入口[准备会话函数](../../launcher/README.md#临时使用两个命令)。
+移除旧绑定会撤销受管链接，启用新版后须[重新创建链接并核对实际入口](commands.md#全局启用-jr)。
 
 ## 按锁恢复
 

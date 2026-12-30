@@ -58,7 +58,8 @@ flowchart LR
 | 来源解析、依赖锁 | 来源解析使用文档读写和路径；依赖锁使用文档读写 |
 | [pnpm 包管理](../../plugins/pnpm/README.md) | 用 Paths 检查随版包名、读写文件和取得工作区锁，另用 semver 和 yaml，不依赖 Sources |
 | [受管选版与解释](../../plugins/launcher/managed/select.ts) | 用 Sources 的 `/project` 定位项目、pnpm 的 [`/requirements`](../../plugins/pnpm/README.md#读取直接依赖) 查直接声明与成员锁，按本部署的集合、默认引用和安装证据选版。解释到此为止；执行才交给所选包入口 |
-| [独立管理入口](../../plugins/launcher/managed/admin.ts) | `status` 直接核验集合与默认引用。预览复用选择器，另查项目和 Home 的声明、发行锁和链接；准备候选才调用 pnpm 和 tar。指针发布无需加载目标 JR |
+| [独立管理入口](../../plugins/launcher/managed/admin.ts) | `status` 核验可选集合、已加入的安装与默认引用。只有 `prepare` 调用 pnpm 和 tar。预览复用选版逻辑，只读核对指定项目和 Home 的声明、锁和链接 |
+| [确认与发布](../../plugins/launcher/managed/plan.ts) | 有变更时在部署独占锁内重验预览凭据、修订和输入。`add` 发布集合，首装先写初始引用；`switch` 和 `rollback` 只[替换部署的 `default.json`](../../plugins/launcher/managed/store.ts)，无需加载目标 JR |
 | Manager 按需求搜索 | 来源解析、清单展开、公开入口查询和 [Capabilities 能力匹配](../../plugins/capabilities/README.md) |
 | 安装与更新 | 来源解析、版本选择、依赖锁、包管理 |
 | 独立入口构建、制包 | 各自使用依赖分析、编译、资源处理；制包另用包管理 |

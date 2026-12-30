@@ -138,6 +138,14 @@ test("加入改变无锁最高版，换默认只替换指针，回退保留集�
   assert.deepEqual(await readFile(pointer), before);
   await assert.rejects(plan(dir, { ...change, confirm: old.token }), /确认/);
   const full = await readFile(catalog);
+
+  // 只有 range 选中 c。即便入口原文和安装摘要相同，替换文件后也须重新预览。
+  const reviewed = await plan(dir, change);
+  assert.partialDeepStrictEqual(reviewed.projects[0], { before: { host: { id: c.id } }, after: { host: { id: c.id } } });
+  await rename(await put("replacement.js", await readFile(c.bins.jr, "utf8")), c.bins.jr);
+  await assert.rejects(plan(dir, { ...change, confirm: reviewed.token }), /确认/);
+  assert.deepEqual(await readFile(pointer), before);
+
   const swap = await plan(dir, change);
   assert.deepEqual(swap.writes, [pointer]);
   assert.partialDeepStrictEqual(swap.projects, [
@@ -155,6 +163,7 @@ test("加入改变无锁最高版，换默认只替换指针，回退保留集�
   await plan(dir, confirmed);
   const switched = (await readState(dir)).pointer;
   assert.partialDeepStrictEqual(switched, { id: b.id, previous: a.id });
+  assert.deepEqual(await readFile(catalog), full);
   const undo = { ...scope, action: "rollback" as const };
   const rollback = await plan(dir, undo);
   assert.partialDeepStrictEqual(rollback.projects[0], { status: "unchanged", after: { host: { id: c.id } } });
@@ -166,7 +175,7 @@ test("加入改变无锁最高版，换默认只替换指针，回退保留集�
   await assert.rejects(plan(dir, confirmed), /确认/);
 });
 
-test("同版异源有歧义；提交前重验候选、项目、共享锁和未完成标记", async t => {
+test("同版异源有歧义；提交前重验候选、项目和共享锁", async t => {
   const lab = await deployment(t);
   const { dir, put, file, add, catalog, scope } = lab;
   const a = await host(lab, "0.2.7");
@@ -198,9 +207,6 @@ test("同版异源有歧义；提交前重验候选、项目、共享锁和未�
   await writeFile(lock, (await readFile(lock, "utf8")) + "\n");
   await assert.rejects(plan(dir, { ...input, confirm: second.token }), /确认/);
   const current = { ...input, confirm: (await plan(dir, input)).token };
-  const marker = await put("managed/.jr-switch-pending", "pending");
-  await assert.rejects(plan(dir, current), /未完成/);
-  await rename(marker, file("retired"));
   await writeFile(b.bins.jr, "modified");
   await assert.rejects(plan(dir, current), /摘要|候选/);
   assert.deepEqual(await readFile(catalog), original);
@@ -241,22 +247,46 @@ test("读中同内容替换项目输入，丢弃整轮预检", async t => {
   assert.equal((await readState(dir)).pointer.id, a.id);
 });
 
-test("预检遇到 Home 未完成标记即停止，恢复后必须按新修订确认", async t => {
+test("Home 链接被编辑后旧确认失效；重新预览、切换和回退都不改写 Home", async t => {
   const lab = await deployment(t);
-  const { dir, put, add, scope, pointer } = lab;
+  const { dir, home, put, add, scope, pointer } = lab;
   const a = await host(lab, "0.4.0");
   const b = await host(lab, "0.2.0");
   await add(a.id, true);
   await add(b.id);
   const input = { ...scope, action: "switch" as const, id: b.id };
-  await put("home/jr.yaml", "invalid: [");
-  const { token, homes } = await plan(dir, input);
-  assert.equal(homes[0].commands, "unknown");
+  const manifest = await put("home/jr.yaml", "invalid: [");
+  assert.equal((await plan(dir, input)).homes[0].commands, "unknown");
+  await writeFile(manifest, "plugins: {ink: ./tool/jr.yaml}\n");
+  await put("home/jr.lock", { plugins: {} });
+  const link = await put("home/bin/tool", "user command");
+  await put("home/instances/local/config.json", { name: "local" });
   const original = await readFile(pointer);
-  const marker = await put("home/.jr-switch-pending", "pending");
-  await assert.rejects(plan(dir, { ...input, confirm: token }), /未完成/);
-  await rename(marker, lab.file("retired"));
-  await put("home/.jr-switch-revision", "30115c3d-5a9d-4c1e-aee3-d7da1fec5b08");
+  const { token } = await plan(dir, input);
+  // 两份命令都无法静态识别，不能只凭链接分类沿用确认。
+  await writeFile(link, "user edit");
   await assert.rejects(plan(dir, { ...input, confirm: token }), /确认/);
   assert.deepEqual(await readFile(pointer), original);
+  assert.equal(await readFile(link, "utf8"), "user edit");
+
+  async function homeState() {
+    const entries = await readdir(home, { recursive: true });
+    return Promise.all(entries.sort().map(async name => {
+      const path = join(home, name);
+      const info = await fs.lstat(path, { bigint: true });
+      return [name, info.ino, info.mode, info.mtimeNs, info.isFile() && await readFile(path)];
+    }));
+  }
+  const kept = await homeState();
+  for (const request of [input, { ...scope, action: "rollback" }] as const) {
+    const preview = await plan(dir, request);
+    assert.deepEqual(preview.writes, [pointer]);
+    assert.partialDeepStrictEqual(preview.homes[0], {
+      links: [{ file: await fs.realpath(link), status: "unknown", action: "preserve" }],
+      service: { online: "unknown", changed: false, instances: ["local"] },
+    });
+    assert.deepEqual(await homeState(), kept);
+    assert.equal((await plan(dir, { ...request, confirm: preview.token })).applied, true);
+    assert.deepEqual(await homeState(), kept);
+  }
 });

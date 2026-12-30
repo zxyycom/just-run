@@ -3,12 +3,11 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { checkDirectory } from "@just-run/paths";
-import { readRevision } from "@just-run/paths/isolation";
 import { entryScript } from "./entry.ts";
 import { inspect } from "./inspect.ts";
 import { fingerprint, type Host, type State } from "./model.ts";
 import { createSnapshot, type Snapshot } from "./snapshot.ts";
-import { initialPointer, publishCatalog, readOptionalState, readState, ready, withDeploymentLock, writePointer } from "./store.ts";
+import { initialPointer, publishCatalog, readOptionalState, readState, withDeploymentLock, writePointer } from "./store.ts";
 import { candidate, verifyHost } from "./verify.ts";
 
 type Input = {
@@ -52,7 +51,6 @@ async function installation(snapshot: Snapshot, dir: string, host: Host) {
 
 async function review(dir: string, input: Input) {
   const snapshot = createSnapshot();
-  await snapshot.watch("revision:" + dir, () => readRevision(dir));
   await snapshot.directory(dir);
   await snapshot.directory(join(dir, "bin"));
   for (const name of ["jr", "global-jr", "jr-admin"]) {
@@ -126,7 +124,6 @@ async function review(dir: string, input: Input) {
   if (!resume && !isDeepStrictEqual(state, await readOptionalState(dir))) {
     throw new Error("部署修订已变化，请重新预检");
   }
-  await ready(dir);
   const token = fingerprint({ state, report, evidence });
   if (input.confirm !== undefined && input.confirm !== token) throw new Error("确认值不符或预检已过期，请重新预检");
   return { report: { ...report, token }, next, resume };

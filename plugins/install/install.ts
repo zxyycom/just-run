@@ -3,6 +3,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { access, lstat, mkdir, mkdtempDisposable, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
+import { isLockConflict, lockStore } from "@just-run/paths/lock";
 import { ArtifactChecks, materializeArtifact } from "@just-run/sources/artifact-store";
 import { digest } from "@just-run/contracts/json";
 import { checkSchemas } from "@just-run/schema";
@@ -38,20 +39,25 @@ function checkReleaseRuntime(pin: Pin) {
   for (const child of Object.values(pin.plugins)) checkReleaseRuntime(child);
 }
 
-function commands(pins: Pins): Commands {
+function checkHome(root: string) {
+  if (!sameLocation(root, home())) throw new Error(root + "：JR_HOME 已变化，请重新核对目标");
+}
+
+function commands(root: string, pins: Pins): Commands {
+  checkHome(root);
   const entries: Commands = new Map();
   for (const [alias, pin] of Object.entries(pins)) {
     const cli = Object.entries(pin.exports.cli ?? {});
     if (!cli.length) continue;
     // 同版所有命令共用缓存目录，计算目录需要序列化整棵锁定依赖树。
-    const root = directory(pin);
+    const cache = directory(pin);
     // 同一作者目录的各版发行清单分居不同目录，归属只取作者键，不取版本。
     const base = dirname(dirname(pin.source));
-    const source = !pin.sourceName && dirname(base) === join(home(), "authors")
+    const source = !pin.sourceName && dirname(base) === join(root, "authors")
       && pin.source === join(base, pin.version, "jr.yaml") ? base : identity(pin);
     for (const [name, path] of cli) {
       if (entries.has(name)) throw new Error("本机命令重名：" + name);
-      entries.set(name, { alias, source, module: join(root, typeof path === "string" ? path : path.module) });
+      entries.set(name, { alias, source, module: join(cache, typeof path === "string" ? path : path.module) });
     }
   }
   return entries;
@@ -64,8 +70,8 @@ function safeEntryPath(entry: unknown): entry is string {
   return typeof entry === "string" && isAbsolute(entry) && !/[\0\r\n"]/.test(entry);
 }
 
-function linkFile(name: string) {
-  return join(home(), "bin", commandName(name) + (windows ? ".cmd" : ""));
+function linkFile(root: string, name: string) {
+  return join(root, "bin", commandName(name) + (windows ? ".cmd" : ""));
 }
 
 // 新建时由调用方声明全局分派能力。旧链接只重建正文，不要求原入口还在。
@@ -83,8 +89,7 @@ async function checkEntry(name: string, entry: string | undefined) {
   }
 }
 
-function launcher(name: string, target: Target) {
-  const file = linkFile(name);
+function launcher(file: string, name: string, target: Target) {
   if ("entry" in target) {
     // 源码和包每次都由固定的 JR 入口重新分派，既不依赖 PATH 中的 global-jr，也不递归调用短命令。
     const { entry, alias } = target;
@@ -115,15 +120,15 @@ type Link = { file: string; body: Buffer; info: BigIntStats };
 type LinkedCommands = Map<string, Target & Link>;
 
 function managedLink(name: string, link: Link, target: Target) {
-  const { body, legacy } = launcher(name, target);
+  const { body, legacy } = launcher(link.file, name, target);
   if (link.body.equals(Buffer.from(body)) || legacy?.some(text => link.body.equals(Buffer.from(text)))) {
     return { ...target, ...link };
   }
 }
 
-async function removeLink({ file, body, info }: Link) {
+async function removeLink(root: string, { file, body, info }: Link) {
   async function unchanged() {
-    await checkDirectory(dirname(file), home());
+    await checkDirectory(dirname(file), root);
     const now = await lstat(file, { bigint: true }).catch(absent);
     return now?.isFile() && info.dev === now.dev && info.ino === now.ino
       && info.ctimeNs === now.ctimeNs && info.mode === now.mode && info.size === now.size;
@@ -134,8 +139,8 @@ async function removeLink({ file, body, info }: Link) {
   await unlink(file);
 }
 
-async function restoreLink({ file, body, info }: Link) {
-  await checkDirectory(dirname(file), home());
+async function restoreLink(root: string, { file, body, info }: Link) {
+  await checkDirectory(dirname(file), root);
   try {
     const mode = Number(info.mode) & 0o777;
     await using handle = await open(file, "wx", mode);
@@ -150,8 +155,9 @@ async function restoreLink({ file, body, info }: Link) {
 }
 
 async function changeLinks(
-  before: LinkedCommands, after: Commands, add: string[], save?: () => Promise<void>,
+  root: string, before: LinkedCommands, after: Commands, add: string[], save?: () => ReturnType<typeof saveState>,
 ) {
+  checkHome(root);
   const undo: (() => Promise<void>)[] = [];
   try {
     for (const [name, target] of before) {
@@ -159,17 +165,20 @@ async function changeLinks(
       const sameOwner = next && target.alias === next.alias && target.source === next.source
         && ("entry" in target) === ("entry" in next);
       if (sameOwner && ("entry" in target || "module" in next && target.module === next.module)) continue;
-      await removeLink(target);
-      undo.push(() => restoreLink(target));
+      await removeLink(root, target);
+      undo.push(() => restoreLink(root, target));
       // 旧工具不再提供命令时撤销部署；同名的新工具必须显式 link。
       if (sameOwner) add.push(name);
     }
+    // 发行直链不查绑定。换版期间允许暂时无链，不能让新命令先于新锁生效。
+    if (save) undo.push(...await save());
     for (const name of add) {
       const target = after.get(name);
       if (!target) throw new Error("未安装本机命令：" + name);
       if ("entry" in target) await checkEntry(name, target.entry);
-      const { file, body } = launcher(name, target);
-      await checkDirectory(dirname(file), home());
+      checkHome(root);
+      const { file, body } = launcher(linkFile(root, name), name, target);
+      await checkDirectory(dirname(file), root);
       await mkdir(dirname(file), { recursive: true });
       if (windows) {
         for (const ext of ["", ".exe", ".bat", ".com", ".ps1"]) {
@@ -186,10 +195,9 @@ async function changeLinks(
         // 写到一半也要先撤回占位。只认原句柄的身份和本次正文的字节前缀。
         const info = await handle.stat({ bigint: true });
         const written = complete ? bytes : bytes.subarray(0, Number(info.size));
-        undo.push(() => removeLink({ file, body: written, info }));
+        undo.push(() => removeLink(root, { file, body: written, info }));
       }
     }
-    await save?.();
   } catch (cause) {
     const errors: unknown[] = [];
     for (const restore of undo.reverse()) {
@@ -393,10 +401,10 @@ function consumerPins(lock: string, previous?: string): Pins {
   return saved?.plugins ?? Object.create(null);
 }
 
-async function manageLink(command: "link" | "unlink", target?: string, launcherEntry?: string) {
-  const manifest = globalManifest();
+async function manageLink(manifest: string, command: "link" | "unlink", target?: string, launcherEntry?: string) {
+  const root = dirname(manifest);
   if (!target) throw new Error(command + " 需要本机公开命令名");
-  const file = linkFile(target);
+  const file = linkFile(root, target);
   if (command === "unlink") {
     try {
       const original = await readText(manifest);
@@ -409,7 +417,7 @@ async function manageLink(command: "link" | "unlink", target?: string, launcherE
       if (original !== await readText(manifest) || previous !== await readText(lock)) {
         throw new Error(manifest + " 原绑定或锁已变化");
       }
-      await changeLinks(before, new Map(), []);
+      await changeLinks(root, before, new Map(), []);
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : "核验失败";
       throw new Error(file + "：不是 jr 链接或无法确认归属：" + reason
@@ -420,7 +428,7 @@ async function manageLink(command: "link" | "unlink", target?: string, launcherE
     if (!await regularFile(manifest)) throw new Error(command + " 需要本机公开命令名");
     const definition = await readAll(manifest);
     const pins = await declaredPins(definition);
-    const entries = commands(pins);
+    const entries = commands(root, pins);
     await liveEntries(definition, pins, entries, launcherEntry);
     const linked = entries.get(target);
     if (!linked) throw new Error(command + " 需要本机公开命令名");
@@ -428,12 +436,12 @@ async function manageLink(command: "link" | "unlink", target?: string, launcherE
       throw new Error(target + "：自定义全局命令环境不能为源码或包创建受管链接；请直接调用全局命令");
     }
     if ("module" in linked) {
-      await checkDirectory(dirname(file), home());
+      await checkDirectory(dirname(file), root);
       const pin = pins[linked.alias];
       checkRuntime(pin.runtime, manifestLocation(pin));
       await materialize(pin, { repair: "global-jr install" });
     }
-    await changeLinks(new Map(), entries, [target]);
+    await changeLinks(root, new Map(), entries, [target]);
   }
   return { command, file, names: [target], inPath: inCurrentPath(dirname(file)) };
 }
@@ -582,10 +590,11 @@ async function previousCommands(
   }
 
   const entries: LinkedCommands = new Map();
-  const bin = join(home(), "bin");
-  await checkDirectory(bin, home());
+  const root = dirname(file);
+  const bin = join(root, "bin");
+  await checkDirectory(bin, root);
   if (!await lstat(bin).catch(absent)) return entries;
-  const files = only ? [basename(linkFile(only))] : await readdir(bin);
+  const files = only ? [basename(linkFile(root, only))] : await readdir(bin);
   const direct = new Map<string, Link>();
   for (const item of files) {
     if (windows && !item.endsWith(".cmd")) continue;
@@ -642,7 +651,7 @@ async function previousCommands(
     const candidates = cached.length ? cached : [await localized(file, pin)];
     for (const saved of candidates) {
       if (cached.length && digest(localize(saved.source, pin)) !== digest(saved)) continue;
-      for (const [name, target] of commands({ [alias]: saved })) {
+      for (const [name, target] of commands(root, { [alias]: saved })) {
         const link = direct.get(name);
         const owned = link && affected(name, alias) && managedLink(name, link, target);
         if (owned) entries.set(name, owned);
@@ -736,22 +745,48 @@ export async function manageDependencies(
   if ((command === "link" || command === "unlink") && consumerManifest !== undefined) {
     throw new Error(command + " 只作用于全局环境");
   }
-  await checkDirectory(home(), home());
-  if (command === "link" || command === "unlink") return manageLink(command, target, launcherEntry);
+  const manifest = globalManifest();
+  const root = dirname(manifest);
+  await checkDirectory(root, root);
+  // 锁以 Home 本身命名，避免 lockStore 为缺少绑定的操作创建 Home。
+  // pnpm 另锁工作区；这里要等它完成写入或回滚后才能放行其他全局操作。
+  await using guards = new AsyncDisposableStack();
+  async function lockGlobal() {
+    const guard = await lockStore(root).catch((cause: unknown) => {
+      if (!isLockConflict(cause)) throw cause;
+      throw new Error(root + "：无法独占全局安装环境，请等待其他安装或链接操作完成后重试", { cause });
+    });
+    guards.defer(guard.unlock);
+    await checkDirectory(root, root);
+    checkHome(root);
+  }
+  const targetedInstall = command === "install" && target;
+  if (consumerManifest === undefined && !targetedInstall) await lockGlobal();
+  if (command === "link" || command === "unlink") return await manageLink(manifest, command, target, launcherEntry);
 
-  const file = consumerManifest === undefined ? globalManifest() : await projectManifest(consumerManifest);
+  const file = consumerManifest === undefined ? manifest : await projectManifest(consumerManifest);
   async function checkTarget() {
     const current = consumerManifest === undefined ? globalManifest() : await projectManifest(consumerManifest);
     if (!sameLocation(current, file)) throw new Error(file + "：使用方目录已变化，请重新核对目标");
-    if (consumerManifest === undefined) await checkDirectory(home(), home());
+    if (consumerManifest === undefined) await checkDirectory(root, root);
   }
   const lock = join(dirname(file), "jr.lock");
-  const original = await readText(file);
+  let original = await readText(file);
   if (consumerManifest !== undefined && original === undefined && command !== "add"
     && (command === "use" || !await regularFile(join(dirname(file), "package.json")))) {
     throw new Error(file + "：找不到项目清单");
   }
-  const state = await manifestState(file, original);
+  let state = await manifestState(file, original);
+  // install <发行> 只预取。命中包别名（可带 @版本）时，先取锁重读，再核对包和模块。
+  if (consumerManifest === undefined && targetedInstall) {
+    const split = targetedInstall.indexOf("@", 1);
+    const ref = state.refs[split > 0 ? targetedInstall.slice(0, split) : targetedInstall];
+    if (ref && isPackageRef(ref)) {
+      await lockGlobal();
+      original = await readText(file);
+      state = await manifestState(file, original);
+    }
+  }
   const runtime = checkRuntime(state.doc.runtime, file);
   const previous = await readText(lock);
   const old = consumerPins(lock, previous);
@@ -832,7 +867,7 @@ export async function manageDependencies(
     const result = frozenLockfile || digest(old) === digest(plugins) ? previous : JSON.stringify({ plugins }, null, 2);
     async function save() {
       await checkTarget();
-      await saveState(file, original, next, lock, previous, result);
+      return saveState(file, original, next, lock, previous, result);
     }
     const removed = Object.keys(state.refs).filter(alias => !Object.hasOwn(definition.refs, alias));
     let active: Commands | undefined;
@@ -841,7 +876,7 @@ export async function manageDependencies(
       if (command !== "remove") {
         for (const [alias, pin] of Object.entries(plugins)) pins[alias] = await localized(file, pin);
       }
-      active = commands(pins);
+      active = commands(root, pins);
     }
     const live = command === "remove" ? undefined : await liveEntries(definition, plugins, active, launcherEntry);
     await checkConsumer(definition, plugins, removed, live?.actions);
@@ -866,7 +901,7 @@ export async function manageDependencies(
       }
       await checkTarget();
       const before = await previousCommands(file, old, state.refs, { active, affected });
-      await changeLinks(before, active, [], save);
+      await changeLinks(root, before, active, [], save);
     } else {
       await save();
     }
@@ -888,5 +923,5 @@ export async function manageDependencies(
     await checkTarget();
     if (command === "add" || consumerManifest === undefined) await mkdir(dirname(file), { recursive: true });
   }
-  return pnpm ? withPnpm(pnpm.input, apply, resources) : apply();
+  return await (pnpm ? withPnpm(pnpm.input, apply, resources) : apply());
 }

@@ -8,6 +8,7 @@ import { join, relative } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parse } from "yaml";
+import { globalPins } from "../../plugins/sources/cache.ts";
 import { sourceLauncher } from "../support/launcher.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -186,17 +187,18 @@ test("丢失声明的链接不妨碍无关接入，但不能让同别名同命�
   assert.equal(await readFile(link, "utf8"), edited);
 });
 
+function runLink(path: string, link: string) {
+  const result = spawnSync(windows ? process.env.ComSpec! : link, windows ? ["/d", "/c", relative(path, link)] : [], {
+    cwd: path, encoding: "utf8", timeout: 45_000,
+  });
+  if (result.error) throw result.error;
+  return result;
+}
+
 test("缺少原绑定时保留链接并提示恢复，重新接入原源码后全局移除才一并清除", async t => {
   const { path, file, link, manifest, body } = await linked(t);
-  const run = () => {
-    const result = spawnSync(windows ? process.env.ComSpec! : link, windows ? ["/d", "/c", relative(path, link)] : [], {
-      cwd: path, encoding: "utf8", timeout: 45_000,
-    });
-    if (result.error) throw result.error;
-    return result;
-  };
   await writeFile(manifest, "plugins: {}\n");
-  const failed = run();
+  const failed = runLink(path, link);
   assert.equal(failed.status, 1, failed.stderr);
   assert.match(failed.stderr, /marker/);
   await assert.rejects(manageDependencies("unlink", stamp), error => {
@@ -209,7 +211,7 @@ test("缺少原绑定时保留链接并提示恢复，重新接入原源码后�
   assert.deepEqual(await readFile(link), body);
   await manageDependencies("add", { target: file("tool") });
   assert.deepEqual(await readFile(link), body);
-  const restored = run();
+  const restored = runLink(path, link);
   assert.equal(restored.status, 0, restored.stderr);
   assert.equal(restored.stdout.trim(), "ok global stamp");
   await manageDependencies("remove", marker);
@@ -329,8 +331,14 @@ async function interruptLinkWrite(
   });
   syncBuiltinESMExports();
   try {
-    await assert.rejects(run, /injected partial write/);
+    let diagnostic = "";
+    await assert.rejects(run, error => {
+      assert(error instanceof Error);
+      diagnostic = error.message;
+      return /injected partial write/.test(diagnostic);
+    });
     assert(failed, "没有在写入部分正文后中断");
+    return diagnostic;
   } finally {
     stub.mock.restore();
     syncBuiltinESMExports();
@@ -368,6 +376,87 @@ async function linkedRelease({ home, file, put }: Workspace) {
   return { link, lock, saved: await readFile(lock), body: await readFile(link) };
 }
 
+// 用真实文件替换作屏障。观察期间写入者停在同一现场，查询和竞争操作仍走各自的入口。
+function beforePublish(t: TestContext, { cleanup }: Workspace, file: string, observe: () => Promise<void>) {
+  const move = fs.rename;
+  let reached = false;
+  const stub = t.mock.method(fs, "rename", async (from: string, to: string) => {
+    if (to === file && !reached) {
+      reached = true;
+      await observe();
+    }
+    await move(from, to);
+  });
+  cleanup.defer(() => { stub.mock.restore(); syncBuiltinESMExports(); });
+  syncBuiltinESMExports();
+  t.after(() => assert(reached, "未在发布前观察到 " + file));
+}
+
+test("全局 remove 途中竞争 link 必须失败，不能在绑定移除后留下孤链", { timeout: 15_000 }, async t => {
+  const workspace = await projectWorkspace(t);
+  const { file } = workspace;
+  const { link, lock } = await linkedRelease(workspace);
+  const manifest = file("home/jr.yaml");
+  let conflict: unknown;
+  beforePublish(t, workspace, manifest, async () => {
+    // 让 remove 完成后再断言：旧版会让两个操作都成功。
+    await manageDependencies("link", extra).catch((error: unknown) => { conflict = error; });
+  });
+  await manageDependencies("remove", extra);
+  assert.deepEqual(parse(await readFile(manifest, "utf8")).plugins, {});
+  assert.deepEqual(JSON.parse(await readFile(lock, "utf8")).plugins, {});
+  await assert.rejects(fs.lstat(link), { code: "ENOENT" }, "声明和锁已移除，竞争 link 却留下了孤链");
+  assert(conflict instanceof Error, "同一全局环境的 link 未报告竞争");
+  assert.match(conflict.message, /全局.*重试/);
+  await manageDependencies("use", { target: file("feed/jr.yaml") });
+  await manageDependencies("link", extra);
+});
+
+test("全局 update 途中可执行的发行直链与查询版本一致，允许短暂无链", async t => {
+  const workspace = await projectWorkspace(t);
+  const { path, put } = workspace;
+  const { link, lock } = await linkedRelease(workspace);
+  function run() {
+    const result = runLink(path, link);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  }
+  assert.equal((await globalPins()).extra.version, "1.0.0");
+  assert.equal(run(), "1");
+  await release(put, 2);
+  beforePublish(t, workspace, lock, async () => {
+    const version = (await globalPins()).extra?.version;
+    if (existsSync(link)) assert.equal(run() + ".0.0", version, "直链先于绑定换版");
+  });
+  await manageDependencies("update", extra);
+  assert.equal((await globalPins()).extra.version, "2.0.0");
+  assert.equal(run(), "2");
+});
+
+test("全局写入排斥同一 Home 的 unlink 和安装，其他 Home 和普通项目仍可写", { timeout: 15_000 }, async t => {
+  const workspace = await linked(t);
+  const { home, put, file, manifest, link, body } = workspace;
+  const input = { target: await release(put) };
+  const project = await put("project/jr.yaml", { plugins: {} });
+  beforePublish(t, workspace, manifest, async () => {
+    await assert.rejects(manageDependencies("unlink", stamp), /全局.*重试/);
+    await assert.rejects(manageDependencies("use", input), /全局.*重试/);
+    await manageDependencies("use", input, project);
+    try {
+      process.env.JR_HOME = file("other-home");
+      await manageDependencies("use", input);
+    } finally {
+      process.env.JR_HOME = home;
+    }
+  });
+  await manageDependencies("use", input);
+  for (const name of ["project", "other-home"]) {
+    assert.equal(JSON.parse(await readFile(file(name + "/jr.lock"), "utf8")).plugins.extra.version, "1.0.0");
+  }
+  assert.deepEqual(await readFile(link), body);
+  await manageDependencies("unlink", stamp);
+});
+
 test("换版链接中途写失败时恢复原版启动文件和锁", async t => {
   const workspace = await projectWorkspace(t);
   const { link, lock, saved, body } = await linkedRelease(workspace);
@@ -377,24 +466,44 @@ test("换版链接中途写失败时恢复原版启动文件和锁", async t => 
   assert.deepEqual(await readFile(lock), saved);
 });
 
+test("准备回滚时同字节的外来锁替换了新版锁，保留替换文件并报告路径", async t => {
+  const workspace = await projectWorkspace(t);
+  const { link, lock, saved } = await linkedRelease(workspace);
+  await release(workspace.put, 2);
+  const replacement = workspace.file("replacement");
+  const write = fs.writeFile;
+  let swapped: bigint | undefined;
+  const stub = t.mock.method(fs, "writeFile", async (...args: Parameters<typeof write>) => {
+    await write(...args);
+    // 旧锁已备好、尚未写回。此时换入与当前锁同内容、不同身份的文件。
+    if (typeof args[1] !== "string" || !saved.equals(Buffer.from(args[1]))) return;
+    await fs.copyFile(lock, replacement);
+    swapped = (await stat(replacement, { bigint: true })).ino;
+    await rename(replacement, lock);
+  });
+  workspace.cleanup.defer(() => { stub.mock.restore(); syncBuiltinESMExports(); });
+  syncBuiltinESMExports();
+  const diagnostic = await interruptLinkWrite(t, link, () => manageDependencies("update", extra));
+  assert.notEqual(swapped, undefined);
+  assert.equal((await stat(lock, { bigint: true })).ino, swapped);
+  assert.equal(JSON.parse(await readFile(lock, "utf8")).plugins.extra.version, "2.0.0");
+  assert(diagnostic.includes(lock), diagnostic);
+});
+
 for (const occupied of [false, true]) {
   test("撤销后写锁失败，" + (occupied ? "保留外来文件并报告未恢复路径" : "恢复原声明、锁和链接"), async t => {
     const workspace = await linked(t);
-    const { file, manifest, cleanup, link: unrelated, body: untouched } = workspace;
+    const { file, manifest, link: unrelated, body: untouched } = workspace;
     const { link, lock, saved, body } = await linkedRelease(workspace);
     const original = await readFile(manifest);
-    const move = fs.rename;
     let removed = false;
     let changed = false;
-    const stub = t.mock.method(fs, "rename", async (from: string, to: string) => {
-      if (to !== lock) return move(from, to);
+    beforePublish(t, workspace, lock, async () => {
       removed = !existsSync(link);
       changed = !(await readFile(manifest)).equals(original);
       if (occupied) await writeFile(link, "external", { flag: "wx" });
       throw new Error("injected lock failure");
     });
-    cleanup.defer(() => { stub.mock.restore(); syncBuiltinESMExports(); });
-    syncBuiltinESMExports();
     let diagnostic = "";
     await assert.rejects(manageDependencies("remove", extra), error => {
       assert(error instanceof Error);

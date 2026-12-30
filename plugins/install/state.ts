@@ -1,7 +1,9 @@
-import { unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import type { BigIntStats } from "node:fs";
+import { lstat, open, rename, unlink, writeFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
-import { regularFile } from "@just-run/paths";
-import { readText, replace } from "@just-run/paths/text";
+import { absent, regularFile } from "@just-run/paths";
+import { readText } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
 import { readAll } from "@just-run/declarations/manifest";
@@ -126,33 +128,80 @@ export async function manifestState(file: string, original?: string) {
   return { doc, refs, plugins, change, render };
 }
 
-// 下载、校验、声明展开都完成后才提交。锁替换失败时恢复原声明，链接由外层一并撤回。
+function sameFile(a?: BigIntStats, b?: BigIntStats) {
+  return a?.dev === b?.dev && a?.ino === b?.ino;
+}
+
+// 正向与回滚都先准备好临时文件。刷盘期间即使换入同内容的文件也不能覆盖。
+async function replaceChecked(
+  file: string, expected: string | undefined, info: BigIntStats | undefined, next: string | undefined,
+) {
+  async function check() {
+    const text = await readText(file);
+    const current = await regularFile(file);
+    if (text !== expected || !sameFile(info, current) || info?.ctimeNs !== current?.ctimeNs) {
+      throw new Error(file + "：写入期间文件已变化，请保留现场并核对声明和锁");
+    }
+  }
+  if (next === undefined) {
+    await check();
+    await unlink(file);
+    return;
+  }
+  const tmp = file + "." + randomUUID() + ".tmp";
+  let staged: BigIntStats | undefined;
+  try {
+    {
+      await using handle = await open(tmp, "wx");
+      staged = await handle.stat({ bigint: true });
+      await writeFile(handle, next);
+      await handle.sync();
+    }
+    if (!sameFile(staged, await regularFile(tmp))) throw new Error(tmp + "：临时文件已变化");
+    await check();
+    await rename(tmp, file);
+  } catch (cause) {
+    if (staged) {
+      const current = await lstat(tmp, { bigint: true }).catch(absent);
+      if (current && sameFile(staged, current)) await unlink(tmp);
+    }
+    throw cause;
+  }
+  const written = await regularFile(file);
+  if (!sameFile(staged, written)) {
+    throw new Error(file + "：发布期间文件已变化，请保留现场并核对声明和锁");
+  }
+  return written;
+}
+
+async function publish(file: string, before: string | undefined, info: BigIntStats | undefined, next: string) {
+  const written = await replaceChecked(file, before, info, next);
+  return async () => { await replaceChecked(file, next, written, before); };
+}
+
+// 锁发布失败时在此恢复声明；发布成功后交给链接操作按相反次序撤销。
 export async function saveState(
   file: string, original: string | undefined, next: string | undefined,
   lock: string, previous: string | undefined, result: string | undefined,
 ) {
+  const manifestInfo = await regularFile(file);
+  const lockInfo = await regularFile(lock);
   if (await readText(file) !== original || await readText(lock) !== previous) {
     throw new Error(file + "：清单或锁已被修改，请重试");
   }
-  const changed = next !== undefined && next !== original;
-  if (changed) await replace(file, next);
-  if (result === undefined || previous === result) return;
-  const written = changed && await regularFile(file);
+  const undo: (() => Promise<void>)[] = [];
+  if (next !== undefined && next !== original) undo.push(await publish(file, original, manifestInfo, next));
+  if (result === undefined || previous === result) return undo;
   try {
-    if (changed && await readText(lock) !== previous) throw new Error(lock + "：写入期间锁已变化，请核对原锁");
-    await replace(lock, result);
+    undo.push(await publish(lock, previous, lockInfo, result));
+    return undo;
   } catch (cause) {
-    if (changed) {
+    if (undo.length) {
       try {
-        const current = await regularFile(file);
-        if (!written || !current || written.dev !== current.dev || written.ino !== current.ino
-          || written.ctimeNs !== current.ctimeNs || await readText(file) !== next) {
-          throw new Error(file + "：写入期间清单已变化");
-        }
-        if (original === undefined) await unlink(file);
-        else await replace(file, original);
+        await undo[0]();
       } catch (rollback) {
-        throw new AggregateError([cause, rollback], file + "：无法恢复原声明，请保留现场并核对清单和 " + lock, { cause });
+        const reason = cause instanceof Error ? cause.message : "写锁失败";
+        throw new AggregateError([cause, rollback], reason + "；" + file + "：无法恢复原声明，请保留现场并核对清单和 " + lock, { cause });
       }
     }
     throw cause;

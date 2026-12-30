@@ -116,7 +116,7 @@
       "261229-apply-document-limits-by-purpose": "sha256:d08a226892b09a9d6c3eb7cb05c857e56675918bc08441fbe3ee309fa6e51ac4",
       "261229-compose-settings-with-an-executor": "sha256:1280d9a2ea9ea4eb8b301282160f23e5142be1a57c6ab453a7d5d9d64207c013",
       "261230-bind-links-to-global-dispatch": "sha256:c42327b42915a1c7918733acd5f44dc2d7850711be0336be43e5aa1565acaa56",
-      "261230-select-trusted-jr-before-launch": "sha256:c470fcdb354586bc64ed03897cbf5556001bacde9c455b0c684d181340600627",
+      "261230-select-trusted-jr-before-launch": "sha256:ce895a9045e480dcabbc8ba651a8c08f1b1e90d67fbe432cc2f3087cbd740b41",
       "261230-switch-global-jr-by-affected-state": "sha256:02e9de175fd67f6a9559b5b9f8c6767aaeeeea0f65ba6b5c04ed4b92b9a9faa1",
       "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef"
     },
@@ -2044,7 +2044,7 @@
       "sourcePath": "261230-select-trusted-jr-before-launch.md",
       "title": "受管入口在加载项目之前选择受信的本机宿主",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-30T05:46:15Z",
       "purpose": "让同一条命令按项目选版，保留显式入口、全局修复与独立环境",
       "background": "项目可以分别安装和锁定宿主，但普通命令不会自动选版，直接执行工作目录中的入口会把启动权交给项目",

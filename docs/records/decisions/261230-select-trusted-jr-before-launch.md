@@ -2,7 +2,7 @@
 title: 受管入口在加载项目之前选择受信的本机宿主
 id: 261230-select-trusted-jr-before-launch
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-30T05:46:15Z
 purpose: 让同一条命令按项目选版，保留显式入口、全局修复与独立环境
 background: 项目可以分别安装和锁定宿主，但普通命令不会自动选版，直接执行工作目录中的入口会把启动权交给项目

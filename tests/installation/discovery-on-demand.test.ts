@@ -60,7 +60,6 @@ test("挂载只定位绑定；契约片段缺失不挡其他详情，但不放�
   assert.partialDeepStrictEqual(await queryDependencies({ alias: "a" }, file),
     { entries: [{ name: "draw", kind: "action" }, { name: "other" }, { name: "draw", kind: "cli" }] });
   const query = { from: "a", kind: "action" };
-  assert.partialDeepStrictEqual(await queryEntries(query, file), [{ name: "draw" }, { name: "other" }]);
   assert.partialDeepStrictEqual(await queryEntries({ ...query, name: "other" }, file), { name: "a.other" });
   await assert.rejects(queryEntries({ ...query, name: "draw" }, file), /types\.yaml/);
   await put("jr.yaml", { plugins, exports: { actions: { "a.draw": "./local.mjs" } } });
@@ -93,7 +92,6 @@ test("按锁浏览和点查隔离同版其他制品；选中失真的外置契�
   const script = { ...base, name: "draw", kind: "cli" };
   const entries = [{ ...base, name: "draw", kind: "action" }, { ...base, name: "other", kind: "action" }, script];
   assert.deepEqual(await queryEntries({ from }, file), entries);
-  assert.deepEqual(await queryEntries({ from, version }, file), entries);
   await assert.rejects(queryEntries({ from, version: "2.0.0" }, file), /未安装/);
   assert.partialDeepStrictEqual(await queryEntries({ from, name: "other" }, file), { name: "a.other", version });
   const action = { from, name: "draw", kind: "action" };

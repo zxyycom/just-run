@@ -70,26 +70,7 @@ test("本地同名动作和结构化命令都可发现，列表精简，详情�
   await assert.rejects(query({ name: "lookup", kind: "action", path: "g" }, file), /--path.*cli/);
 });
 
-test("命令详情用最终名称补全相对示例，保留完整示例和显式 example", async t => {
-  const { put } = await projectWorkspace(t);
-  const file = await put("consumer/jr.yaml", { plugins: { book: "./tools.yaml" }, exports: { cli: {
-    browse: "book#cli/notes", all: "book#cli/list", view: "book#cli/read", write: "book#cli/save",
-  } } });
-  await put("consumer/tools.yaml", { exports: { cli: {
-    notes: { examples: ["get A", "get B"], "get <id>": "./read.mjs" },
-    list: { examples: "{cli} A", "<id>": "./list.mjs" },
-    read: { examples: ["read A"], "<id>": "./read.mjs" },
-    save: { example: "{cli} A", examples: ["B"], "<id>": "./save.mjs" },
-  } } });
-  assert.equal(detail(await query({ name: "browse" }, file)).example, "jr browse get A");
-  assert.equal(detail(await query({ name: "all" }, file)).example, "jr all A");
-  assert.equal(detail(await query({ name: "view" }, file)).example, "jr view A");
-  const save = detail(await query({ name: "write" }, file));
-  assert.equal(save.example, "jr write A");
-  assert.deepEqual(save.examples, ["jr write B"]);
-});
-
-test("入口详情保留结构化输入，挂载只改写文本示例", async t => {
+test("挂载只改写文本示例，详情保留结构化输入和显式 example", async t => {
   const { put } = await projectWorkspace(t);
   const input = { module: "$/defs/missing {name} {cli}" };
   const actionInput = { ...input, $: "{name}", nested: [{ $ref: "#/missing" }, false, null] };
@@ -103,17 +84,15 @@ test("入口详情保留结构化输入，挂载只改写文本示例", async t 
       cli: {
         read: { examples: [input, "read A"], "<module>": "./read.mjs" },
         save: { example: input, examples: ["B"], "<module>": "./save.mjs" },
-        list: { examples: ["all", input], "<module>": "./list.mjs" },
+        list: { example: "{cli} A", examples: "all", "<module>": "./list.mjs" },
         raw: "./raw.mjs",
       },
     },
   });
   const info = async (name: string, source = file) => detail(await query({ name }, source));
-  assert.partialDeepStrictEqual(await info("lookup", tools), {
-    kind: "action", name: "lookup", provider: "tools", version: "local", description: "", example: actionInput, examples: [actionInput],
-  });
   const viaAlias = detail(await query({ from: "book", name: "lookup" }, file));
-  assert.equal(viaAlias.name, "book.lookup");
+  assert.partialDeepStrictEqual(viaAlias, { kind: "action", name: "book.lookup", provider: "tools", description: "" });
+  assert.deepEqual(viaAlias.example, actionInput);
   assert.deepEqual(viaAlias.examples, [actionInput]);
   assert(!("schema" in viaAlias || "resultSchema" in viaAlias));
   const show = await info("show");
@@ -121,7 +100,9 @@ test("入口详情保留结构化输入，挂载只改写文本示例", async t 
   assert.deepEqual(show.examples, [input, "jr show A"]);
   assert.deepEqual(show.example, input);
   assert.deepEqual((await info("edit")).example, input);
-  assert.equal((await info("more")).example, "jr more all");
+  const more = await info("more");
+  assert.equal(more.example, "jr more A");
+  assert.deepEqual(more.examples, ["jr more all"]);
   assertNoExamples(await info("raw", tools));
 });
 

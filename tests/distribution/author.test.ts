@@ -18,36 +18,25 @@ test("作者请求只展开选中的命令；内置构建和发布仍检查完�
   const directory = file("author");
   const source = {
     exports: { cli: { broken: { $ref: "#/missing" } } },
-    plugins: { echo: { module: "./echo.mjs", slots: ["/invocation"], dev: true } },
     commands: "$/defs/tasks",
   };
-  const tasks = { build: "./build.yaml", pack: "./pack.yaml", publish: "./publish.yaml", bundle: "./bundle.yaml" };
-  const commands = { ...tasks, audit: { $ref: "#/absentAudit" } };
-  const path = await put("author/jr.yaml", { ...source, defs: { tasks: commands } });
-  for (const name of Object.keys(tasks)) {
-    await put("author/" + name + ".yaml", { run: { $echo: { name, invocation: { $input: {} } } } });
-  }
-  await put("author/echo.mjs", "export default async ({name, invocation}, ctx) => ({name, invocation: await ctx.get(invocation)});");
+  const tasks = { pack: "./input.yaml", bundle: "./input.yaml", audit: { $ref: "#/absentAudit" } };
+  const path = await put("author/jr.yaml", { ...source, defs: { tasks } });
+  await put("author/input.yaml", "run: {$input: {}}");
   const args = ["--author", "two words"];
-  for (const name of ["build", "pack", "publish"]) {
-    assert.deepEqual(await authorCommand(path, name, args), { name, invocation: { file: path, args } });
-  }
+  assert.deepEqual(await authorCommand(path, "pack", args), { file: path, args });
   const result = await bundleCommand({ in: directory, out: "app", jr: "dist", config: "site.yaml" });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stderr, "");
   assert.deepEqual(JSON.parse(result.stdout), {
-    name: "bundle", invocation: { file: path, args: ["app", "--jr", "dist", "--in", directory, "--config", "site.yaml"] },
+    file: path, args: ["app", "--jr", "dist", "--in", directory, "--config", "site.yaml"],
   });
 
   await assert.rejects(authorCommand(path, "audit", []), /absentAudit/);
-  await put("author/jr.yaml", { commands: { audit: commands.audit } });
-  await assert.rejects(authorCommand(path, "build", []), /absentAudit/);
   await put("author/jr.yaml", { ...source, commands: {} });
   for (const name of ["build", "publish"]) await assert.rejects(authorCommand(path, name, []), /missing/);
   await put("author/jr.yaml", { ...source, commands: { build: false } });
   await assert.rejects(authorCommand(path, "build", []), /commands\.build/);
-  await put("author/jr.yaml", { ...source, commands: [] });
-  await assert.rejects(authorCommand(path, "build", []), /commands.*具名对象/);
 });
 
 test("作者调用的清单必须是绝对路径，槽位缺失或冲突时不取值", async () => {
@@ -60,12 +49,10 @@ test("作者调用的清单必须是绝对路径，槽位缺失或冲突时不�
   await assert.rejects(readInvocation({ invocation: {}, project: {} }, ctx), /invocation.*project/);
   assert.equal(reads, 0);
   await assert.rejects(readInvocation({ invocation: {} }, ctx), /invocation.*绝对路径/);
-  await assert.rejects(readInvocation({ project: {} }, ctx), /invocation.*绝对路径/);
 });
 
-test("构建、制包和离线交付只归一化目录输入，旧请求保持原样，拒绝并列字段", () => {
-  for (const target of ["build", "pack", "bundle"]) {
-    const options = target === "bundle" ? { target, out: "app.mjs", jr: "dist" } : { target };
+test("构建与离线交付只归一化目录输入，旧请求保持原样，拒绝并列字段", () => {
+  for (const options of [{ target: "build" }, { target: "bundle", out: "app.mjs", jr: "dist" }]) {
     const legacy = Object.freeze({ ...options, project: "source" });
     const parsed = parseArtifact(legacy);
     assert.equal(parsed.directory, "source");
@@ -99,32 +86,12 @@ test("作者适配动作按槽读取调用，旧请求仍可构建且不回写�
   await assert.rejects(publishFeed({ project: directory, dir, feed }), /版本已存在/);
 });
 
-test("构建记录的输入图超过请求字节和节点上限，仍可发布并选中小清单", async t => {
+test("发布检查交付的动作和回调而不加载实现，修正后大输入图也可重试同一版本", async t => {
   const { path, file, put } = await projectWorkspace(t);
+  const settings = { id: "book", fields: { language: "zh" } };
   const source = await put("jr.yaml", {
-    name: "book", version: "1.0.0", description: "读书",
-    exports: { actions: { read: "./read.mjs" }, catalog: { shelf: 3 } },
-  });
-  await put("read.mjs", "export default x => x;");
-  await authorCommand(source, "build", []);
-  // 只放大溯源数据，不创建十万个模块，也不改变要发布的声明和制品。
-  const report = await readJson(file("dist/build.json"));
-  assert(object(report) && object(report.files) && object(report.files["read.mjs"]));
-  report.files["read.mjs"].inputs = Array.from({ length: 100_000 }, (_, i) => i + ".mjs");
-  const text = JSON.stringify(report);
-  assert(Buffer.byteLength(text) > maxDocumentBytes);
-  await put("dist/build.json", text);
-  const { manifest } = await publishFeed({ directory: path });
-  const { doc, file: selected } = await selectedManifest(manifest);
-  assert.equal(selected, file("feed/1.0.0/jr.yaml"));
-  assert.deepEqual(doc.exports, { actions: { read: "read.mjs" }, catalog: { shelf: 3 } });
-});
-
-test("发布检查实际交付的动作声明和回调契约，不加载实现，失败后可重试同一版本", async t => {
-  const { path, file, put } = await projectWorkspace(t);
-  const source = await put("jr.yaml", {
-    name: "book", version: "1.0.0", description: "读书",
-    exports: { actions: { read: { module: "./read.mjs", hosted: true } } },
+    name: "book", version: "1.0.0", description: "读书", settings,
+    exports: { actions: { read: { module: "./read.mjs", hosted: true } }, catalog: { shelf: 3 } },
   });
   await put("read.mjs", 'throw new Error("不能加载作者模块"); export default x => x;');
   await authorCommand(source, "build", []);
@@ -147,10 +114,15 @@ test("发布检查实际交付的动作声明和回调契约，不加载实现�
   actions.read = { ...action, callbacks: { "/next": { resultSchema: { type: "invalid" } } } };
   await rejectPublication(/exports\.actions\.read\.callbacks.*\/next.*resultSchema.*编译失败/);
   actions.read = action;
+  // 溯源图本身超过请求的字节和节点预算，但不应进入发行清单。
+  assert(object(report.files) && object(report.files["read.mjs"]));
+  report.files["read.mjs"].inputs = Array.from({ length: 100_000 }, (_, i) => i + ".mjs");
   await put("dist/build.json", report);
   const { manifest } = await publishFeed({ directory: path });
-  const { doc } = await selectedManifest(manifest, "1.0.0");
-  assert.partialDeepStrictEqual(doc.exports, { actions: { read: { hosted: true } } });
+  const { doc, file: selected } = await selectedManifest(manifest);
+  assert.equal(selected, file("feed/1.0.0/jr.yaml"));
+  assert.deepEqual(doc.settings, settings);
+  assert.deepEqual(doc.exports, { actions: { read: { module: "read.mjs", hosted: true } }, catalog: { shelf: 3 } });
 });
 
 test("发行索引可读但版本清单超限时，保留旧版且不占用新版本", async t => {

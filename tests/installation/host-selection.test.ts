@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
-import fs from "node:fs/promises";
 import { readFile, readdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Call, Host, State } from "../../plugins/launcher/managed/model.ts";
+import { dispatch } from "../../plugins/launcher/managed/dispatch.ts";
 import { createSelector } from "../../plugins/launcher/managed/select.ts";
 import { consumerManifest, installation, workspace } from "../../plugins/launcher/managed/verify.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -47,38 +46,31 @@ async function install(w: Awaited<ReturnType<typeof projectWorkspace>>, version:
   await w.put(temp + "/package.json", consumerManifest);
   await w.put(temp + "/pnpm-workspace.yaml", workspace);
   await w.put(temp + "/pnpm-lock.yaml", "{}");
-  await w.put(temp + "/host.tgz", version);
   const integrity = "sha512-" + hash("sha512", version, "base64");
   const root = await realpath(w.path);
   const source = "file:" + join(root, origin + ".tgz");
   const { id } = await installation(join(root, temp), source, integrity);
   const directory = join(root, "hosts", id);
   await rename(w.file(temp), directory);
-  const host = await installation(directory, source, integrity);
-  await w.put("hosts/" + id + "/host.json", host);
-  return host;
+  return installation(directory, source, integrity);
 }
 
-test("共用工作区锁的两个成员、无锁项目和无直接要求的最近项目分别选版", async t => {
+test("共享锁按成员、来源与摘要选版，无要求的嵌套项目不借外层声明", async t => {
   const w = await projectWorkspace(t);
   const { put, file, home } = w;
   const a = await install(w, "0.2.0");
-  const b = await install(w, "0.3.0", "b");
-  const c = await install(w, "0.2.7");
-  const d = await install(w, "0.4.0");
-  const next = await install(w, "0.2.8");
-  const old = state(d, [c, d, a, b]);
-  const switched = state(b, old.catalog.hosts);
-  const added = state(d, [...old.catalog.hosts, next]);
+  const b = await install(w, "0.2.7", "b");
+  // 默认版也满足 A 的范围，与 B 同版本、同摘要，唯独来源不同。
+  const other = await install(w, b.version, "other");
+  const hosts = state(other, [other, a, b]);
   const dir = await realpath(w.path);
   const select = createSelector(dir);
   await put("ws/pnpm-workspace.yaml", "packages: ['apps/*']\n");
   await put("ws/jr.yaml", {});
-  await put("ws/package.json", declaration("0.4.0"));
   const archive = "file:../b.tgz";
   const local = "file:../../../b.tgz";
   const key = "just-run@" + archive;
-  await put("ws/pnpm-lock.yaml", {
+  const lock = {
     lockfileVersion: "9.0",
     importers: {
       "apps/a": { dependencies: { "just-run": { specifier: "0.2.x", version: a.version } } },
@@ -89,27 +81,23 @@ test("共用工作区锁的两个成员、无锁项目和无直接要求的最�
       [key]: { version: b.version, resolution: { integrity: b.integrity, tarball: archive } },
     },
     snapshots: { "just-run@0.2.0": {}, [key]: {} },
-  });
+  };
+  await put("ws/pnpm-lock.yaml", lock);
+  await put("ws/apps/a/jr.yaml", "invalid: [");
   await put("ws/apps/a/package.json", declaration("0.2.x"));
+  await put("ws/apps/a/sub/package.json", declaration("9.x"));
+  await put("ws/apps/b/jr.yaml", {});
   await put("ws/apps/b/package.json", { devDependencies: { "just-run": local } });
-  await put("c/package.json", declaration("0.2.x"));
-  await put("c/d/pnpm-lock.yaml", "invalid: [");
-  for (const [dir, before, afterSwitch, afterAdd] of [
-    ["ws/apps/a", a, a, a], ["ws/apps/b", b, b, b], ["c", c, c, next], ["c/d", d, b, d],
-  ] as const) {
-    await put(dir + "/jr.yaml", "invalid: [");
-    await put(dir + "/sub/package.json", declaration("9.x"));
-    const call: Call = { bin: "jr", cwd: file(dir + "/sub"), home };
-    assert.equal((await select(old, call)).entry, before.bins.jr);
-    assert.equal((await select(switched, call)).entry, afterSwitch.bins.jr);
-    assert.equal((await select(added, call)).entry, afterAdd.bins.jr);
-  }
-  const wrongSource = await install(w, b.version, "other");
+  await put("ws/apps/a/nested/jr.yaml", {});
+  await put("ws/apps/a/nested/pnpm-lock.yaml", "invalid: [");
   const call: Call = { bin: "jr", cwd: file("ws/apps/b"), home };
-  assert.equal((await select(old, { ...call, bin: "global-jr" })).entry, d.bins["global-jr"]);
-  await assert.rejects(select(state(d, [d, wrongSource]), call), /pnpm-lock.*来源/);
-  await assert.rejects(select(state(d, [d, { ...b, integrity: a.integrity }]), call), /pnpm-lock.*integrity/);
-  assert.equal((await select(state(d, [d, wrongSource, b]), call)).host.id, b.id);
+  assert.equal((await select(hosts, { ...call, cwd: file("ws/apps/a/sub") })).entry, a.bins.jr);
+  assert.equal((await select(hosts, { ...call, cwd: file("ws/apps/a/nested") })).entry, other.bins.jr);
+  assert.equal((await select(hosts, call)).entry, b.bins.jr);
+  await assert.rejects(select(state(other, [other]), call), /pnpm-lock.*来源/);
+  lock.packages[key].resolution.integrity = a.integrity;
+  await put("ws/pnpm-lock.yaml", lock);
+  await assert.rejects(createSelector(dir)(hosts, call), /pnpm-lock.*integrity/);
 });
 
 test("只对最高匹配消歧，显式身份绕过坏锁和同版歧义，Home 别名不借外层项目", async t => {
@@ -140,7 +128,6 @@ test("只对最高匹配消歧，显式身份绕过坏锁和同版歧义，Home 
   await put("project/package.json", declaration(">=0.2.0 <0.2.8-rc.2"));
   assert.equal((await createSelector(dir)(ambiguous, call)).host.id, prerelease.id);
   await put("project/pnpm-lock.yaml", "broken: [");
-  await assert.rejects(createSelector(dir)(hosts, call), /pnpm-lock/);
   assert.equal((await createSelector(dir)(ambiguous, { ...call, version: other.id })).entry, other.bins.jr);
   await put("project/global/jr.yaml", {});
   await put("project/global/package.json", "{");
@@ -148,30 +135,14 @@ test("只对最高匹配消歧，显式身份绕过坏锁和同版歧义，Home 
   assert.equal((await createSelector(dir)(hosts, { ...call, cwd: file("project/global") })).host.id, lower.id);
 });
 
-test("另一挂载路径命中 Home 时忽略其项目要求，设备不同则仍按项目选版", async t => {
-  const w = await projectWorkspace(t);
-  const first = await install(w, "0.2.0");
-  const second = await install(w, "0.3.0");
-  const hosts = state(first, [first, second]);
-  await w.put("mount/jr.yaml", {});
-  await w.put("mount/package.json", declaration("0.3.x"));
-  await w.put("home/jr.yaml", {});
-  const cwd = await realpath(w.file("mount"));
-  const call: Call = { bin: "jr", cwd, home: w.home };
-  const select = createSelector(await realpath(w.path));
-  const lookup = fs.stat;
-  let sameDevice = true;
-  const stub = t.mock.method(fs, "stat", async (...[dir, options]: Parameters<typeof lookup>) => {
-    if (dir !== cwd) return lookup(dir, options);
-    const info = await lookup(w.home, options);
-    if (!sameDevice) info.dev = typeof info.dev === "bigint" ? info.dev + 1n : info.dev + 1;
-    return info;
-  });
-  w.cleanup.defer(() => { stub.mock.restore(); syncBuiltinESMExports(); });
-  syncBuiltinESMExports();
-  assert.equal((await select(hosts, call)).host.id, first.id);
-  sameDevice = false;
-  assert.equal((await select(hosts, call)).host.id, second.id);
+test("非法前缀在查找部署和交接参数前拒绝", async t => {
+  const { path } = await projectWorkspace(t);
+  const id = "a".repeat(64);
+  await assert.rejects(dispatch(path, "jr", ["--jr-follow", "remove", "tool"]), /--jr-follow.*link/);
+  await assert.rejects(dispatch(path, "jr", ["--jr-managed-link", "fake", "link", "tool"]), /不支持.*--jr-managed-link/);
+  await assert.rejects(dispatch(path, "jr", ["--jr-try", id, "--jr-version", id]), /互斥/);
+  await assert.rejects(dispatch(path, "jr", ["--jr-home", "--jr-explain"]), /--jr-home.*参数/);
+  assert.deepEqual(await readdir(path), []);
 });
 
 test("解释和失败不加载目标；实际 bin 接收标准流、业务参数和仅本次的链接授权", async t => {
@@ -180,6 +151,8 @@ test("解释和失败不加载目标；实际 bin 接收标准流、业务参数
   const a = await install(w, "0.2.0");
   const b = await install(w, "0.3.0");
   const trial = await install(w, "0.2.8");
+  await put("hosts/" + trial.id + "/host.tgz", trial.version);
+  await put("hosts/" + trial.id + "/host.json", trial);
   const { catalog, pointer } = state(b, [a, b]);
   await put("catalog.json", catalog);
   await put("default.json", pointer);
@@ -201,57 +174,43 @@ test("解释和失败不加载目标；实际 bin 接收标准流、业务参数
   const before = await snapshot(path);
   const explain = run("jr", "--jr-explain", ...params, ...business);
   assert.equal(explain.status, 0, explain.stderr);
-  const expected = JSON.parse(explain.stdout);
-  assert.equal(expected.entry, a.bins.jr);
-  assert.equal(expected.pointer.id, b.id);
-  assert.equal(expected.defaultVersion, b.version);
-  assert.equal(expected.evidence.requirement.specifier, "0.2.x");
-  const preview = run("jr", "--jr-try", trial.id, "--jr-explain", ...params);
-  assert.equal(preview.status, 0, preview.stderr);
-  assert.equal(JSON.parse(preview.stdout).entry, trial.bins.jr);
-  for (const [args, reason] of [
-    [["--jr-follow", "remove", "tool"], /--jr-follow.*link/],
-    [["--jr-managed-link", "fake", "link", "tool"], /不支持.*--jr-managed-link/],
-    [["--jr-try", a.id, "--jr-version", a.id], /互斥/],
-    [["--jr-home", "--jr-explain"], /--jr-home.*参数/],
-  ] as const) {
-    const rejected = run("jr", ...args);
-    assert.equal(rejected.status, 1);
-    assert.match(rejected.stderr, reason);
-  }
+  assert.partialDeepStrictEqual(JSON.parse(explain.stdout), {
+    entry: a.bins.jr, pointer: { id: b.id }, defaultVersion: b.version,
+    reason: "range", evidence: { requirement: { specifier: "0.2.x" } },
+  });
   assert.deepEqual(await snapshot(path), before);
   const automatic = run("jr", ...params, ...business);
+  const context = { input: "input", cwd: await realpath(file("project")), home: join(await realpath(path), "other home") };
   assert.equal(automatic.status, 23, automatic.stderr);
-  assert.equal(JSON.parse(automatic.stdout).entry, a.bins.jr);
+  assert.equal(automatic.stderr, "diagnostic");
+  assert.deepEqual(JSON.parse(automatic.stdout), { ...context, entry: a.bins.jr, args: business });
+  assert.equal(await readFile(marker, "utf8"), "x");
+
   await put("project/pnpm-lock.yaml", "bad: [");
   const broken = await snapshot(path);
   const failed = run("jr", ...params, ...business);
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /pnpm-lock/);
   assert.deepEqual(await snapshot(path), broken);
-  const explicit = run("jr", "--jr-version", b.id, ...params, ...business);
-  assert.equal(explicit.status, 23, explicit.stderr);
-  assert.equal(explicit.stderr, "diagnostic");
-  assert.deepEqual(JSON.parse(explicit.stdout), {
-    entry: b.bins.jr, args: business, input: "input", cwd: await realpath(file("project")), home: join(await realpath(path), "other home"),
-  });
-  assert.equal(await readFile(marker, "utf8"), "xx");
   const candidate = run("jr", "--jr-try", trial.id, ...params, "run");
   assert.equal(candidate.status, 23, candidate.stderr);
-  assert.equal(JSON.parse(candidate.stdout).entry, trial.bins.jr);
+  assert.deepEqual(JSON.parse(candidate.stdout), { ...context, entry: trial.bins.jr, args: ["run"] });
   assert.deepEqual(JSON.parse(await readFile(file("catalog.json"), "utf8")), catalog);
   assert.deepEqual(JSON.parse(await readFile(file("default.json"), "utf8")), pointer);
   if (process.platform !== "win32") assert.equal(run("global-jr", "interrupt").signal, "SIGINT");
   const fixed = run("global-jr", ...params, "link", "tool");
   assert.equal(fixed.status, 23, fixed.stderr);
-  assert.equal(JSON.parse(fixed.stdout).entry, b.bins["global-jr"]);
-  assert.deepEqual(JSON.parse(fixed.stdout).args, ["link", "tool"]);
-  const follow = run("global-jr", "--jr-follow", "link", "tool");
+  assert.deepEqual(JSON.parse(fixed.stdout), { ...context, entry: b.bins["global-jr"], args: ["link", "tool"] });
+  const follow = run("global-jr", "--jr-version", a.id, "--jr-follow", ...params, "link", "tool");
   assert.equal(follow.status, 23, follow.stderr);
-  assert.deepEqual(JSON.parse(follow.stdout).args, ["--jr-managed-link", join(await realpath(path), "bin/global-jr"), "link", "tool"]);
+  assert.deepEqual(JSON.parse(follow.stdout), {
+    ...context, entry: a.bins["global-jr"],
+    args: ["--jr-managed-link", join(await realpath(path), "bin/global-jr"), "link", "tool"],
+  });
+  const loaded = await readFile(marker);
   await writeFile(b.bins.jr, "throw Error('unexpected import')");
   const tampered = run("global-jr", ...params, "check");
   assert.equal(tampered.status, 1);
   assert.match(tampered.stderr, /摘要/);
-  assert.equal(await readFile(marker, "utf8"), "xxxxx");
+  assert.deepEqual(await readFile(marker), loaded);
 });

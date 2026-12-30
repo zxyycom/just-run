@@ -28,7 +28,12 @@ async function consumer(t: TestContext, entry: "capabilities" | "manager" | "lau
     assert(object(pkg) && pkg.name === name, manifest);
     const target = file("packages/" + copies.size);
     copies.set(name, target);
-    await cp(source, target, { recursive: true, filter: item => basename(item) !== "node_modules" });
+    // 只运行 Node，不准备类型声明和源码映射。
+    await cp(source, target, {
+      recursive: true,
+      filter: item => basename(item) !== "node_modules"
+        && !/(?:\.d\.[cm]?ts|\.[cm]?[jt]s\.map)$/.test(item),
+    });
     // JR 的 optionalDependencies 也会默认安装；第三方包只复制必装依赖。
     const dependencies = pkg.dependencies ?? {};
     const optional = name.startsWith("@just-run/") ? pkg.optionalDependencies ?? {} : {};

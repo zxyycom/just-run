@@ -40,9 +40,8 @@ async function sourceTool(t: TestContext) {
   await put("tool/main.mjs", 'console.log("ok global stamp");');
   const manifest = await put("home/jr.yaml", { plugins: { marker: "../tool/jr.yaml" } });
   const link = commandFile(home, stamp.target);
-  const launcherEntry = await put("tool/host.mjs", "import " + JSON.stringify(pathToFileURL(sourceLauncher).href) + ";");
-  const create = () => manageDependencies("link", stamp, { launcherEntry });
-  return { ...workspace, manifest, link, launcherEntry, create };
+  const create = () => manageDependencies("link", stamp, { launcherEntry: sourceLauncher });
+  return { ...workspace, manifest, link, create };
 }
 
 async function linked(t: TestContext) {
@@ -51,52 +50,48 @@ async function linked(t: TestContext) {
   return { ...workspace, body: await readFile(workspace.link) };
 }
 
-test("路径和选项对象均不能把项目操作指向全局清单或目录别名", async t => {
+test("项目写入不能指向全局清单、目录别名或共用全局锁的异名清单", async t => {
   const { file, home, put, manifest, link, body } = await linked(t);
-  const original = await readFile(manifest);
+  await manageDependencies("use", { target: await release(put) });
+  const original = await readFile(manifest, "utf8");
+  const sibling = await put("home/other.yaml", original);
+  const lock = file("home/jr.lock");
+  const saved = await readFile(lock);
+  assert.equal(JSON.parse(saved.toString()).plugins.extra.version, "1.0.0");
   const files = (await readdir(home, { recursive: true })).sort();
   await symlink(home, file("alias"), windows ? "junction" : "dir");
+  await assert.rejects(manageDependencies("remove", marker, manifest), /全局.*省略.*consumerManifest/);
+  await assert.rejects(manageDependencies("remove", marker, { consumerManifest: file("alias/jr.yaml") }), /全局.*consumerManifest/);
+  await assert.rejects(manageDependencies("remove", extra, { consumerManifest: sibling }), /全局.*consumerManifest/);
+
   await put("other/jr.yaml", { name: "other" });
-  const input = {
-    install: {}, add: { target: file("other") }, use: { target: await release(put) }, update: marker, remove: marker,
-  };
-  // 两种参数形式共用目标检查；用 remove 单独对照传参形式和目录别名。
-  for (const command of ["install", "add", "use", "update", "remove"] as const) {
-    await assert.rejects(manageDependencies(command, input[command], manifest), /全局.*省略.*consumerManifest/, command);
-  }
-  for (const consumerManifest of [manifest, file("alias/jr.yaml")]) {
-    await assert.rejects(manageDependencies("remove", marker, { consumerManifest }), /全局.*省略.*consumerManifest/);
-  }
   const buildAuthor = t.mock.fn(async () => { throw new Error("误启动构建"); });
-  await assert.rejects(manageDependencies("install", input.add, { consumerManifest: manifest, buildAuthor }), /全局/);
+  await assert.rejects(manageDependencies("install", { target: file("other") }, { consumerManifest: manifest, buildAuthor }), /全局/);
   assert.equal(buildAuthor.mock.callCount(), 0);
   assert.deepEqual((await readdir(home, { recursive: true })).sort(), files);
-  assert.deepEqual(await readFile(manifest), original);
+  assert.equal(await readFile(sibling, "utf8"), original);
+  assert.equal(await readFile(manifest, "utf8"), original);
+  assert.deepEqual(await readFile(lock), saved);
   assert.deepEqual(await readFile(link), body);
 });
 
-test("全局目录尚不存在时按已有祖先识别别名，独立项目仍可接入和移除同名源码", async t => {
+test("全局目录未建时按已有祖先识别别名；同前缀项目可移除同名源码", async t => {
   const { path, file, home, put } = await projectWorkspace(t);
-  await put("tool/jr.yaml", tool);
-  await put("tool/main.mjs", "console.log(1);");
+  await put("tool/jr.yaml", { name: "marker" });
   await symlink(path, file("alias"), windows ? "junction" : "dir");
-  const add = { target: file("tool") };
-  await assert.rejects(manageDependencies("add", add, file("alias/home/jr.yaml")), /全局/);
-  assert(!existsSync(home));
-  await manageDependencies("add", add);
-  const original = await readFile(file("home/jr.yaml"));
-  const consumerManifest = await put("home-app/jr.yaml", "plugins: {}\n");
-  await manageDependencies("add", add, { consumerManifest });
-  assert.equal(parse(await readFile(consumerManifest, "utf8")).plugins.marker, "../tool/jr.yaml");
+  await assert.rejects(manageDependencies("add", { target: file("tool") }, file("alias/home/jr.yaml")), /全局/);
+  await assert.rejects(fs.lstat(home), { code: "ENOENT" });
+  const original = "plugins: {marker: ../tool/jr.yaml}\n";
+  const manifest = await put("home/jr.yaml", original);
+  const consumerManifest = await put("home-app/jr.yaml", original);
   await manageDependencies("remove", marker, consumerManifest);
   assert.deepEqual(parse(await readFile(consumerManifest, "utf8")).plugins, {});
-  assert.deepEqual(await readFile(file("home/jr.yaml")), original);
+  assert.equal(await readFile(manifest, "utf8"), original);
 });
 
 test("模拟不同挂载路径：已有祖先的设备、inode 和待建路径须同时相同才冲突", async t => {
   const { path, file, home, put, cleanup } = await projectWorkspace(t);
-  await put("tool/jr.yaml", tool);
-  await put("tool/main.mjs", "console.log(1);");
+  await put("tool/jr.yaml", { name: "marker" });
   await fs.mkdir(file("mount"));
   const mount = await fs.realpath(file("mount"));
   const root = await fs.realpath(path);
@@ -122,44 +117,25 @@ test("模拟不同挂载路径：已有祖先的设备、inode 和待建路径�
   assert(!existsSync(home));
 });
 
-test("全局目录内异名清单共用已填充的锁，不能按项目移除锁项", async t => {
-  const { put, file, manifest, link, body } = await linked(t);
-  await manageDependencies("use", { target: await release(put) });
-  const original = await readFile(manifest, "utf8");
-  const consumerManifest = await put("home/other.yaml", original);
-  const lock = file("home/jr.lock");
-  const before = await readFile(lock);
-  assert.equal(JSON.parse(before.toString()).plugins.extra.version, "1.0.0");
-  await assert.rejects(manageDependencies("remove", extra, { consumerManifest }), /全局/);
-  assert.equal(await readFile(consumerManifest, "utf8"), original);
-  assert.equal(await readFile(manifest, "utf8"), original);
-  assert.deepEqual(await readFile(lock), before);
-  assert.deepEqual(await readFile(link), body);
-});
-
-test("同一别名换了来源，不能撤销旧来源的同名命令", async t => {
-  const { put, manifest, link, body } = await linked(t);
-  await put("other/jr.yaml", tool);
-  await put("other/main.mjs", 'console.log("other");');
-  await writeFile(manifest, JSON.stringify({ plugins: { marker: "../other/jr.yaml" } }));
-  await assert.rejects(manageDependencies("unlink", stamp), /来源/);
-  assert.deepEqual(await readFile(link), body);
-  await manageDependencies("remove", marker);
-  assert.deepEqual(await readFile(link), body);
-});
-
-test("丢失声明的链接不妨碍无关接入，但不能让同别名同命令的另一源码接管", async t => {
+test("丢失声明的链接只阻止同别名异源接管，不论新来源是否已导出同名命令", async t => {
   const { file, put, manifest, link, body } = await linked(t);
-  await writeFile(manifest, "plugins: {}\n");
-  await manageDependencies("use", { target: await release(put) });
+  const empty = "plugins: {}\n";
+  await writeFile(manifest, empty);
   const lock = file("home/jr.lock");
+  const addOther = () => manageDependencies("add", { target: file("other") });
+  await put("other/jr.yaml", { name: "marker", exports: { cli: { other: "main.mjs" } } });
+  await put("other/main.mjs", 'console.log("other");');
+  await assert.rejects(addOther, /plugins\.marker.*恢复.*原绑定/);
+  assert.equal(await readFile(manifest, "utf8"), empty);
+  await assert.rejects(fs.lstat(lock), { code: "ENOENT" });
+  assert.deepEqual(await readFile(link), body);
+
+  await manageDependencies("use", { target: await release(put) });
   const original = await readFile(manifest);
   const before = await stat(manifest, { bigint: true });
   const saved = await readFile(lock);
   assert.deepEqual(await readFile(link), body, "无关接入不得移除或重写旧链接");
   await put("other/jr.yaml", tool);
-  await put("other/main.mjs", 'console.log("other");');
-  const addOther = () => manageDependencies("add", { target: file("other") });
   await assert.rejects(addOther, error => {
     assert(error instanceof Error);
     assert(error.message.includes(link), error.message);
@@ -177,40 +153,25 @@ test("丢失声明的链接不妨碍无关接入，但不能让同别名同命�
   assert.partialDeepStrictEqual(await addOther(), { tools: [{ alias: "independent" }] });
   await manageDependencies("remove", { target: "independent" });
   assert.deepEqual(await readFile(link), body);
-
-  // 只改正文，仍有同一标记：不应再阻止接入，也不能把外来文件纳入管理。
-  await put("other/jr.yaml", tool);
-  const edited = body.toString() + "echo custom\n";
-  await writeFile(link, edited);
-  assert.partialDeepStrictEqual(await addOther(), { tools: [{ alias: "marker" }] });
-  assert.equal(await readFile(link, "utf8"), edited);
 });
 
-test("不能分阶段接管旧链接：同别名的异源即使只导出 other 也不能接入", async t => {
+test("同别名异源新增 stamp 后不能更新或撤销旧链接，允许无关接入和移除异源", async t => {
   const { file, put, manifest, link, body } = await linked(t);
-  const empty = "plugins: {}\n";
-  await writeFile(manifest, empty);
-  await put("other/jr.yaml", { name: "marker", exports: { cli: { other: "main.mjs" } } });
-  await put("other/main.mjs", 'console.log("other");');
-  await assert.rejects(manageDependencies("add", { target: file("other") }), /plugins\.marker.*恢复.*原绑定/);
-  assert.equal(await readFile(manifest, "utf8"), empty);
-  assert(!existsSync(file("home/jr.lock")));
-  assert.deepEqual(await readFile(link), body);
-});
-
-test("不能分阶段接管旧链接：已有异源绑定新增 stamp 后拒绝更新，仍允许无关接入和移除异源", async t => {
-  const { put, manifest, link, body } = await linked(t);
   const plugins = { marker: "../other/jr.yaml" };
   await writeFile(manifest, JSON.stringify({ plugins }));
   const other = { name: "marker", exports: { cli: { other: "main.mjs" } } };
   await put("other/jr.yaml", other);
   await put("other/main.mjs", 'console.log("other");');
-  await manageDependencies("use", { target: await release(put) });
+  await put("extra/jr.yaml", { name: "extra" });
+  await manageDependencies("add", { target: file("extra") });
   const original = await readFile(manifest);
   await put("other/jr.yaml", { ...other, exports: { cli: { ...other.exports.cli, stamp: "main.mjs" } } });
   await assert.rejects(manageDependencies("update", marker), /plugins\.marker.*恢复.*原绑定/);
+  await assert.rejects(manageDependencies("unlink", stamp), /plugins\.marker.*来源.*不符/);
   assert.deepEqual(await readFile(manifest), original);
+  assert.deepEqual(await readFile(link), body);
   await manageDependencies("remove", marker);
+  assert.deepEqual(parse(await readFile(manifest, "utf8")).plugins, { extra: "../extra/jr.yaml" });
   assert.deepEqual(await readFile(link), body);
 });
 
@@ -246,20 +207,30 @@ test("缺少原绑定时保留链接并提示恢复，重新接入原源码后�
   assert(!existsSync(link));
 });
 
-test("恢复同源绑定也不能接管保留 JR 标记、正文被改过的文件", async t => {
-  const { file, link, manifest, body } = await linked(t);
+test("正文被改过的文件不阻止异源接入，恢复同源也不能接管", async t => {
+  const { file, put, link, manifest, body } = await linked(t);
   await writeFile(manifest, "plugins: {}\n");
   const edited = body.toString() + "echo custom\n";
   await writeFile(link, edited);
+  await put("other/jr.yaml", tool);
+  await put("other/main.mjs", 'console.log("other");');
+  const added = await manageDependencies("add", { target: file("other") });
+  assert.partialDeepStrictEqual(added, { tools: [{ alias: "marker" }] });
+  assert.equal(await readFile(link, "utf8"), edited);
+  await manageDependencies("remove", marker);
   await manageDependencies("add", { target: file("tool") });
-  await assert.rejects(manageDependencies("unlink", stamp), error => error instanceof Error && error.message.includes(link));
+  await assert.rejects(manageDependencies("unlink", stamp), error =>
+    error instanceof Error && error.message.includes(link) && /正文.*不符/.test(error.message));
   await manageDependencies("remove", marker);
   assert.equal(await readFile(link, "utf8"), edited);
 });
 
 test("旧 project run 链接在入口和源码失效后仍可撤销，保留原绑定", async t => {
-  const { file, home, manifest, link, launcherEntry: entry } = await sourceTool(t);
-  const original = await readFile(manifest);
+  const { file, home, put } = await projectWorkspace(t);
+  const original = "plugins: {marker: ../tool/jr.yaml}\n";
+  const manifest = await put("home/jr.yaml", original);
+  const entry = file("tool/host.mjs");
+  const link = commandFile(home, stamp.target);
   // 固定旧版标记和无 JR_CLI 的正文，不借用当前 link 的生成结果。
   const id = Buffer.from(JSON.stringify({ entry, alias: "marker", source: JSON.stringify("../tool/jr.yaml") })).toString("base64url");
   const legacy = windows
@@ -269,10 +240,9 @@ test("旧 project run 链接在入口和源码失效后仍可撤销，保留原�
       + "exec node '" + entry.replaceAll("'", "'\\''") + "' project run \"marker\" \"stamp\" \"$@\"\n";
   await fs.mkdir(join(home, "bin"));
   await writeFile(link, legacy, { mode: 0o755 });
-  await rename(file("tool"), file("moved"));
   await manageDependencies("unlink", stamp);
   assert(!existsSync(link));
-  assert.deepEqual(await readFile(manifest), original);
+  assert.equal(await readFile(manifest, "utf8"), original);
 });
 
 async function linkedPackage(t: TestContext) {
@@ -518,25 +488,26 @@ test("全局写入期间按别名安装包须互斥，预取发行版仍可用�
   await manageDependencies("add", { target: file("other") });
 });
 
-test("全局写入排斥同一 Home 的 unlink 和安装，其他 Home 和普通项目仍可写", { timeout: 15_000 }, async t => {
+test("全局写入排斥同一 Home 的 unlink 和 add，其他 Home 和普通项目仍可写", { timeout: 15_000 }, async t => {
   const workspace = await linked(t);
   const { home, put, file, manifest, link, body } = workspace;
-  const input = { target: await release(put) };
+  await put("other/jr.yaml", { name: "other" });
+  const input = { target: file("other") };
   const project = await put("project/jr.yaml", { plugins: {} });
   beforePublish(t, workspace, manifest, async () => {
     await assert.rejects(manageDependencies("unlink", stamp), /全局.*重试/);
-    await assert.rejects(manageDependencies("use", input), /全局.*重试/);
-    await manageDependencies("use", input, project);
+    await assert.rejects(manageDependencies("add", input), /全局.*重试/);
+    await manageDependencies("add", input, project);
     try {
       process.env.JR_HOME = file("other-home");
-      await manageDependencies("use", input);
+      await manageDependencies("add", input);
     } finally {
       process.env.JR_HOME = home;
     }
   });
-  await manageDependencies("use", input);
-  for (const name of ["project", "other-home"]) {
-    assert.equal(JSON.parse(await readFile(file(name + "/jr.lock"), "utf8")).plugins.extra.version, "1.0.0");
+  await manageDependencies("add", input);
+  for (const target of [project, file("other-home/jr.yaml"), manifest]) {
+    assert.equal(parse(await readFile(target, "utf8")).plugins.other, "../other/jr.yaml");
   }
   assert.deepEqual(await readFile(link), body);
   await manageDependencies("unlink", stamp);

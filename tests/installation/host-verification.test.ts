@@ -74,19 +74,28 @@ async function lab(t: TestContext) {
   return { dir, options: { archive, integrity, store, cache }, file, marker, cli };
 }
 
-test("拒绝未授权的同名原包和被换掉的安装入口；仅在两者都通过时隔离自检", async t => {
+test("原包未获授权或安装副本换掉了 jr 入口时，不得启动全局自检", async t => {
   const { dir, options, file, marker } = await lab(t);
   await assert.rejects(prepare(dir, { ...options, integrity: digest("other") }), /integrity/);
   await assert.rejects(prepare(dir, { ...options, source: "https://user@host.invalid/jr.tgz" }), /来源/);
   assert(!existsSync(marker));
   assert(!existsSync(join(dir, "hosts")));
-  const entry = file("package/bin/jr.js");
-  const original = await readFile(entry);
-  await writeFile(entry, "console.log('replacement')");
+  await writeFile(file("package/bin/jr.js"), "console.log('replacement')");
   await assert.rejects(prepare(dir, options), /安装内容/);
   assert(!existsSync(marker));
   assert.deepEqual(await readdir(join(dir, "hosts")), []);
-  await writeFile(entry, original);
+});
+
+test("自检虽成功却改写了恢复原件时，撤回本次安装，不发布候选", async t => {
+  const { dir, options, file, marker } = await lab(t);
+  await writeFile(file("change"), "");
+  await assert.rejects(prepare(dir, options), /留存原包完整性/);
+  assert(existsSync(marker));
+  assert.deepEqual(await readdir(join(dir, "hosts")), []);
+});
+
+test("准备时隔离自检，随后只读复核原件与静态证据，不再启动宿主或 pnpm", async t => {
+  const { dir, options, file, marker, cli } = await lab(t);
   const host = await prepare(dir, options);
   assert.equal(host.source, "file:" + options.archive);
   assert.equal(host.version, "0.2.8");
@@ -99,25 +108,12 @@ test("拒绝未授权的同名原包和被换掉的安装入口；仅在两者�
   assert(!existsSync(report.cwd));
   assert.deepEqual((await readdir(dir)).sort(), ["bin", "hosts"]);
   assert.equal(await readFile(join(dir, "bin/jr"), "utf8"), "stable");
-});
 
-test("自检虽成功却改写了恢复原件时，撤回本次安装，不发布候选", async t => {
-  const { dir, options, file, marker } = await lab(t);
-  await writeFile(file("change"), "");
-  await assert.rejects(prepare(dir, options), /留存原包完整性/);
-  assert(existsSync(marker));
-  assert.deepEqual(await readdir(join(dir, "hosts")), []);
-});
-
-test("复核不启动宿主或 pnpm；原件留存可核对，拒绝证据变化和同内容外链", async t => {
-  const { dir, options, file, marker, cli } = await lab(t);
-  const host = await prepare(dir, options);
   const base = join(dir, "hosts", host.id);
   await rename(cli, file("disabled"));
   await rename(options.archive, file("moved.tgz"));
   await rename(marker, file("before"));
   assert.deepEqual(await candidate(dir, host.id), host);
-  await verifyHost(dir, host);
   await assert.rejects(verifyHost(file("other"), host), /越界/);
   assert.equal(digest(await readFile(join(base, "host.tgz"))), options.integrity);
   await assert.rejects(candidate(dir, "../outside"), /候选身份/);

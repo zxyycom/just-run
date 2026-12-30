@@ -56,10 +56,12 @@ test("浏览仍核对声明、缓存锁、安装清单和目录边界", async t 
 test("临时浏览只选同源已下载版，不继承给调用，也不在同版冲突时任选缓存", async t => {
   const { app, file, publish, browse } = await fixture(t);
   const version = "2.0.0";
-  const lock = await readFile(file("jr.lock"), "utf8");
+  const state = () => Promise.all([readFile(app), readFile(file("jr.lock"))]);
+  const original = await state();
   await publish(version);
   await assert.rejects(browse(version), /未安装/);
   await manageDependencies("install", { target: "book@" + version }, app);
+  assert.deepEqual(await state(), original);
   const installed = await selectDependency(app, "book", ref, version);
   await rename(join(dirname(installed.file), "read.mjs"), file("missing.mjs"));
   const selected = await browse(version);
@@ -77,7 +79,7 @@ test("临时浏览只选同源已下载版，不继承给调用，也不在同�
   assert.partialDeepStrictEqual(await show(row.show), { name: "book.read", version });
   await assert.rejects(selectDependency(app, "book", ref, version), /read\.mjs.*缺失/);
   assert.equal((await browse()).pin?.version, "1.0.0");
-  assert.equal(await readFile(file("jr.lock"), "utf8"), lock);
+  assert.deepEqual(await state(), original);
 
   assert(selected.pin);
   const conflicting = { ...selected.pin, description: "同版另一份内容" };

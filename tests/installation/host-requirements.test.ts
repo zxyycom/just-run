@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { mkdir, realpath, rename, symlink } from "node:fs/promises";
+import { mkdir, realpath, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
 import { projectWorkspace } from "../support/workspace.ts";
 import { createRequirements } from "../../plugins/pnpm/requirements.ts";
 import { withPnpm } from "../../plugins/pnpm/pnpm.ts";
@@ -20,27 +19,22 @@ const ordinary = {
   snapshots: { "just-run@0.2.0": {} },
 };
 
-test("包外按公开子路径读取，缺声明不查工作区和锁；同一范围缺锁与坏锁分开", async t => {
+test("缺直接声明不查锁；有声明时区分无锁、坏锁和缺成员", async t => {
   const { path, put, file } = await projectWorkspace(t);
-  const modules = file("node_modules/@just-run");
-  await mkdir(modules, { recursive: true });
-  await symlink(join(import.meta.dirname, "../../plugins/pnpm"), join(modules, "pnpm"), "junction");
-  const consumer = await put("query.mjs", 'export { createRequirements } from "@just-run/pnpm/requirements";');
-  const api: typeof import("../../plugins/pnpm/requirements.ts") = await import(pathToFileURL(consumer).href);
   const manifest = join(await realpath(path), "package.json");
   const lock = file("pnpm-lock.yaml");
   await mkdir(lock);
-  const read = api.createRequirements();
+  const read = createRequirements();
   assert.deepEqual(await read(path, name), { kind: "absent", manifest });
   await put("package.json", { version: "0.5.0", peerDependencies: { [name]: "*" }, dependencies: { other: "*" } });
   assert.deepEqual(await read(path, name), { kind: "absent", manifest });
   await put("package.json", declaration);
   await assert.rejects(read(path, name), /pnpm-lock\.yaml.*普通文件/);
   await rename(lock, file("saved"));
-  assert.deepEqual(await api.createRequirements()(path, name),
+  assert.deepEqual(await createRequirements()(path, name),
     { kind: "unlocked", manifest, group: "dependencies", specifier });
   await put("pnpm-lock.yaml", { ...ordinary, importers: { other: pinned } });
-  await assert.rejects(api.createRequirements()(path, name), /pnpm-lock\.yaml.*importers\[\.\].*成员/);
+  await assert.rejects(createRequirements()(path, name), /pnpm-lock\.yaml.*importers\[\.\].*成员/);
 });
 
 test("同次预览根与成员共用锁，独立核对声明、组和原件；确认重读", async t => {
@@ -70,11 +64,12 @@ test("同次预览根与成员共用锁，独立核对声明、组和原件；�
 });
 
 test("有声明才核对锁归属，写入目录配置只拦写入", async t => {
-  const { file, put } = await projectWorkspace(t);
+  const { file, put, cleanup } = await projectWorkspace(t);
   const directory = file("apps/a");
   const manifest = await realpath(await put("apps/a/package.json", declaration));
   await put("pnpm-workspace.yaml", "packages: ['apps/*']\n");
-  t.mock.property(process, "env", { ...process.env, PNPM_CONFIG_MODULES_DIR: "elsewhere" });
+  const env = t.mock.property(process, "env", { ...process.env, PATH: file("empty"), PNPM_CONFIG_MODULES_DIR: "elsewhere" });
+  cleanup.defer(() => env.mock.restore());
   assert.deepEqual(await createRequirements()(directory, name), { kind: "unlocked", manifest, group: "dependencies", specifier });
   await assert.rejects(withPnpm({ directory, operation: "install" }, async () => {}), /PNPM_CONFIG.*modulesDir/);
   await put("pnpm-workspace.yaml", "packages: ['apps/*']\nsharedWorkspaceLockfile: false\n");
@@ -136,7 +131,8 @@ test("file: 不打开目标，须由声明、成员解析和包来源共同证�
   const { path, put } = await projectWorkspace(t);
   const specifier = "file:./jr.tgz";
   await put("package.json", { dependencies: { [name]: specifier } });
-  for (const [version, tarball] of [["file:wrong.tgz", "file:wrong.tgz"], ["file:jr.tgz", "file:wrong.tgz"]]) {
+  const same = "file:jr.tgz", other = "file:wrong.tgz";
+  for (const [version, tarball] of [[other, other], [same, other], [other, same]]) {
     const key = name + "@" + version;
     await put("pnpm-lock.yaml", {
       lockfileVersion: "9.0",
@@ -144,6 +140,6 @@ test("file: 不打开目标，须由声明、成员解析和包来源共同证�
       packages: { [key]: { version: "0.3.0", resolution: { integrity, tarball } } },
       snapshots: { [key]: {} },
     });
-    await assert.rejects(createRequirements()(path, name), /pnpm-lock\.yaml.*tarball/);
+    await assert.rejects(createRequirements()(path, name), /pnpm-lock\.yaml.*tarball/, version + " / " + tarball);
   }
 });

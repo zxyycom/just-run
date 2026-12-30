@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, realpath, rename, symlink } from "node:fs/promises";
+import { mkdir, realpath, rename, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { planPackage } from "../../plugins/install/package.ts";
 import { manifestState } from "../../plugins/install/state.ts";
@@ -16,27 +16,26 @@ import { projectWorkspace } from "../support/workspace.ts";
 const name = "@lab/stamp";
 const store = "node_modules/.pnpm/stamp/node_modules";
 const pkg = store + "/" + name;
+const plugins = { lib: { package: name } };
+const stamp = { defaultAction: "route", exports: { actions: {
+  read: "./act.mjs#read", route: "./act.mjs#route", unused: "./missing.mjs",
+} } };
 
 async function packages(t: TestContext) {
   const { file, put } = await projectWorkspace(t);
-  const suite = await put("suite/jr.yaml", "plugins: {lib: {package: '@lab/stamp'}}");
-  const provider = await put(pkg + "/jr.yaml", `defaultAction: route
-exports:
-  actions:
-    route: ./act.mjs#route
-    unused: ./missing.mjs
-`);
   await put(pkg + "/package.json", { name, exports: {}, dependencies: { counter: "1" } });
   await put("suite/package.json", { dependencies: { [name]: "1" } });
   async function install() {
     await mkdir(file("suite/node_modules/@lab"), { recursive: true });
     await symlink(file(pkg), file("suite/node_modules/@lab/stamp"), "junction");
   }
-  return { file, put, suite, provider, install };
+  return { put, install };
 }
 
 test("作用域包只接受使用方直接声明且实际安装的依赖，不借用上级同名包", async t => {
-  const { put, suite, provider, install } = await packages(t);
+  const { put, install } = await packages(t);
+  const suite = await put("suite/jr.yaml", { plugins });
+  const provider = await put(pkg + "/jr.yaml", stamp);
   await put("node_modules/@lab/stamp/package.json", { name });
   await put("node_modules/@lab/stamp/jr.yaml", "plugins: {}");
   await assert.rejects(resolvePackageManifest(suite, name), /未安装/);
@@ -49,8 +48,10 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
 });
 
 test("本地包的无关元数据不影响 add 识别已有绑定和安装前后的版本", async t => {
-  const { file, put, suite, install } = await packages(t);
-  const original = await readFile(suite, "utf8");
+  const { file, put } = await projectWorkspace(t);
+  const original = "plugins: {lib: {package: '@lab/stamp'}}";
+  const suite = await put("suite/jr.yaml", original);
+  await put("suite/package.json", { dependencies: { [name]: "1" } });
   const state = await manifestState(suite, original);
   // 新来源和已安装的包不是同一目录，不能用 add 目标的版本冒充旧版本。
   const current = "suite/node_modules/" + name;
@@ -58,11 +59,12 @@ test("本地包的无关元数据不影响 add 识别已有绑定和安装前后
   await put(current + "/package.json", { name, version: "1.0.0", metadata });
   await put(current + "/jr.yaml", {});
   await put(pkg + "/package.json", { name, version: "2.0.0", metadata });
+  await put(pkg + "/jr.yaml", {});
   const plan = await planPackage(suite, state, {}, "add", { target: file(pkg) });
   assert(plan);
 
   await rename(file(current), file("old"));
-  await install();
+  await symlink(file(pkg), file(current), "junction");
   await put("suite/package.json", { dependencies: { [name]: "link:../" + pkg } });
   assert.deepEqual(await plan.apply(), [{ name, alias: "lib", previousVersion: "1.0.0", version: "2.0.0" }]);
   assert.equal((await state.render()).next, original);
@@ -104,37 +106,47 @@ test("包绑定在 package 字段校验包名，不接受 JR 选版或写入发�
   assert.throws(() => dependencyRef({ package: name }, "plugins.lib", false), /发行依赖/);
 });
 
-test("源码与包挂载都能按别名选择默认和具名动作，不加载缺失的无关模块", async t => {
+test("挂载从源码切到包仍可调用默认动作，包的具名命令也不加载无关模块", async t => {
   const { put, install } = await packages(t);
+  await put(pkg + "/jr.yaml", stamp);
   await install();
-  await put(pkg + "/act.mjs", 'export const route = ({text}) => "stamp:" + text;');
+  await put(pkg + "/act.mjs", `export const route = ({text}) => "stamp:" + text;
+export const read = ({text}) => "read:" + text;
+`);
   const app = await put("app/jr.yaml", {
     plugins: { suite: "../suite/jr.yaml" }, exports: { cli: { review: "suite#cli/review" } },
   });
-  for (const ref of ["../" + pkg + "/jr.yaml", { package: name }]) {
-    await put("suite/jr.yaml", { plugins: { lib: ref }, exports: { cli: {
-      review: { commands: { "check <text>": "$lib", "named <text>": "$lib.route" } },
+  async function mount(lib: string | { package: string }) {
+    await put("suite/jr.yaml", { plugins: { lib }, exports: { cli: {
+      review: { commands: { "check <text>": "$lib", "named <text>": "$lib.read" } },
     } } });
     const [review] = await listEntries(app);
     assert(review.kind === "cli" && review.tree);
-    assert.deepEqual(await runStructuredCommand(review, ["check", "ok"]), { stdout: "stamp:ok", stderr: "", exitCode: 0 });
-    assert.deepEqual(await runStructuredCommand(review, ["named", "file.json"]), { stdout: "stamp:file.json", stderr: "", exitCode: 0 });
+    return review;
   }
+  const expected = { stdout: "stamp:ok", stderr: "", exitCode: 0 };
+  const source = await mount("../" + pkg + "/jr.yaml");
+  assert.deepEqual(await runStructuredCommand(source, ["check", "ok"]), expected);
+  const installed = await mount(plugins.lib);
+  assert.deepEqual(await runStructuredCommand(installed, ["check", "ok"]), expected);
+  const named = await runStructuredCommand(installed, ["named", "file.json"]);
+  assert.deepEqual(named, { stdout: "read:file.json", stderr: "", exitCode: 0 });
 });
 
 test("默认动作不能与本地动作重名，也不能指向未导出的绑定", async t => {
-  const { put, suite, provider, install } = await packages(t);
+  const { put, install } = await packages(t);
+  const provider = await put(pkg + "/jr.yaml", stamp);
   await install();
-  await put("suite/jr.yaml", "plugins: {lib: {package: '@lab/stamp'}}\nexports: {actions: {lib: ./other.mjs}}");
+  const suite = await put("suite/jr.yaml", { plugins, exports: { actions: { lib: "./other.mjs" } } });
   await assert.rejects(listEntries(suite), /冲突.*lib/);
-  for (const exports of [undefined, {}, { actions: {} }]) {
-    await put(pkg + "/jr.yaml", { defaultAction: "hidden", plugins: { hidden: "./act.mjs" }, exports });
-    await assert.rejects(listEntries(provider), /defaultAction.*hidden.*公开动作/);
-  }
+  await put(pkg + "/jr.yaml", { defaultAction: "hidden", plugins: { hidden: "./act.mjs" } });
+  await assert.rejects(listEntries(provider), /defaultAction.*hidden.*公开动作/);
 });
 
 test("虚拟仓内按提供方查包，验证包名；普通 Node 包不能冒充 JR 项目", async t => {
-  const { file, put, provider } = await packages(t);
+  const { file, put } = await projectWorkspace(t);
+  const provider = await put(pkg + "/jr.yaml", {});
+  await put(pkg + "/package.json", { name, dependencies: { counter: "1" } });
   const counter = store + "/counter";
   await put(counter + "/package.json", { name: "other" });
   await assert.rejects(resolvePackage(provider, "counter"), /包名.*counter/);
@@ -144,19 +156,19 @@ test("虚拟仓内按提供方查包，验证包名；普通 Node 包不能冒�
 });
 
 test("嵌套默认组合使用私有运行表，同一挂载下别名共享，不同挂载独立计数", async t => {
-  const { put, provider, suite, install } = await packages(t);
+  const { put, install } = await packages(t);
   await install();
   const counter = store + "/counter";
   await put(counter + "/package.json", { name: "counter" });
   await put(counter + "/jr.yaml", "exports: {actions: {count: ./counter.mjs}}");
   await put(counter + "/counter.mjs", "let n = 0; export const key = x => x; export default () => ++n;");
-  await put(pkg + "/jr.yaml", `defaultAction: route
+  const provider = await put(pkg + "/jr.yaml", `defaultAction: route
 plugins: {private: {package: counter}}
 exports: {actions: {route: ./route.yaml}}
 `);
   await put(pkg + "/route.yaml", "run: {$private.count: same}");
-  await put("suite/jr.yaml", {
-    defaultAction: "route", plugins: { lib: { package: name } },
+  const suite = await put("suite/jr.yaml", {
+    defaultAction: "route", plugins,
     exports: { actions: { route: "./default.yaml", named: "./named.yaml" } },
   });
   await put("suite/default.yaml", "run: {$lib: {}}");

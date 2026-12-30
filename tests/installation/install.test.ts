@@ -20,8 +20,9 @@ const windows = process.platform === "win32";
 const source = "../feed/jr.yaml";
 const action = { module: "mark.mjs#mark", schema: { type: "string" }, slots: ["/get"],
   callbacks: { "/get": { schema: true, resultSchema: false } }, example: "marker.mark hello" };
-function edition(n: number, cli = 'console.log(JSON.stringify([' + n + ', ...process.argv.slice(2)]));\n') {
+function edition(n: number) {
   const code = 'export const mark = value => ({v: ' + n + ', value});\nexport default () => ' + n + ';\n';
+  const cli = 'console.log(JSON.stringify([' + n + ', ...process.argv.slice(2)]));\n';
   const files = { "mark.mjs": code, "cli.mjs": cli };
   const version = n + ".0.0";
   const entries = Object.fromEntries(Object.entries(files).map(([file, text]) =>
@@ -40,12 +41,12 @@ async function releaseFeed(t: TestContext, feed = "feed") {
   const consumer = (name: string, ref: string) =>
     put(name + "/jr.yaml", { plugins: { marker: ref } });
 
-  async function publish(n: number) {
+  async function artifacts(n: number) {
     const { doc, files } = edition(n);
     for (const [name, code] of Object.entries(files)) await put(feed + "/" + doc.version + "/" + name, code);
-    await put(feed + "/jr.yaml", doc);
     return doc;
   }
+  const publish = async (n: number) => put(feed + "/jr.yaml", await artifacts(n));
 
   async function linked(n: number, name: "stamp" | "jr" | "global-jr" = "stamp") {
     const { stdout } = await promisify(execFile)(windows ? process.env.ComSpec! : name,
@@ -56,19 +57,19 @@ async function releaseFeed(t: TestContext, feed = "feed") {
     assert.deepEqual(JSON.parse(stdout), [n, "two words"]);
   }
 
-  return { path, home, put, manifest, bin, launcher, consumer, publish, linked };
+  return { path, home, put, manifest, bin, launcher, consumer, artifacts, publish, linked };
+}
+
+async function projectState(file: string) {
+  return { manifest: await readFile(file), lock: await readFile(join(dirname(file), "jr.lock")) };
 }
 
 async function check(file: string, expected: number, alias = "marker.") {
   const { registry } = await loadActions(file);
   for (const key of ["mark", "version"]) assert.equal(registry.get(alias + key)?.version, expected + ".0.0", key);
-  const tasks = expand({ tasks: [
-    { id: "named", run: { ["$" + alias + "mark"]: "hello" } },
-    { id: "default", run: { ["$" + alias + "version"]: {} } },
-  ] }, registry);
-  assert.deepEqual(await createRuntime(registry).run(tasks, "verify"), [
-    { id: "named", result: { v: expected, value: "hello" } }, { id: "default", result: expected },
-  ]);
+  const tasks = expand({ tasks: [{ id: "named", run: { ["$" + alias + "mark"]: "hello" } }] }, registry);
+  assert.deepEqual(await createRuntime(registry).run(tasks, "verify"), [{ id: "named", result: { v: expected, value: "hello" } }]);
+  return registry;
 }
 
 test("安装明确拒绝旧 devPlugins，不写入锁", async t => {
@@ -79,10 +80,10 @@ test("安装明确拒绝旧 devPlugins，不写入锁", async t => {
 });
 
 test("发行版动作的 hosted 非布尔值时不写入绑定和锁，修正后可安装同一版本", async t => {
-  const { put, publish, manifest } = await releaseFeed(t);
+  const { put, artifacts, manifest } = await releaseFeed(t);
   const original = "plugins: {}\n";
   const app = await put("app/jr.yaml", original);
-  const doc = await publish(1);
+  const doc = await artifacts(1);
   async function use(hosted: string | boolean) {
     await put("feed/jr.yaml", {
       ...doc, exports: { ...doc.exports, actions: { ...doc.exports.actions, mark: { ...action, hosted } } },
@@ -105,31 +106,39 @@ test("update --latest 改写依赖版本后复查使用方 runtime，不兼容�
     plugins: { marker: { release: "stamp", version: "1.0.0" } },
   });
   const app = await writeApp("#/plugins/marker/version");
-  const lock = join(dirname(app), "jr.lock");
-  const snapshot = async () => ({ manifest: await readFile(app, "utf8"), lock: await readFile(lock, "utf8") });
   await publish(1);
   await manageDependencies("install", {}, app);
-  const before = await snapshot();
+  const before = await projectState(app);
 
   await publish(2);
   const update = () => manageDependencies("update", { target: "marker", latest: true }, app);
   await assert.rejects(update(), /runtime.*2\.0\.0.*当前 1\.0\.0/);
-  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await projectState(app), before);
 
   await writeApp("#/version");
   await update();
   assert.partialDeepStrictEqual(await queryDependencies({ alias: "marker" }, app), { version: "2.0.0" });
 }));
 
-test("发行声明展开后超过 1 MiB，初装、更新和旧锁恢复都不能交付不可读的缓存", async t => {
-  const { consumer, publish, put, manifest } = await releaseFeed(t);
+test("缓存清单超限不发布：长动作名更新保旧，内联超 1 MiB 拒绝初装和旧锁恢复", async t => {
+  const { consumer, publish, artifacts, put, manifest } = await releaseFeed(t);
   const app = await consumer("app", source);
   await publish(1);
   await manageDependencies("install", {}, app);
-  const lock = join(dirname(app), "jr.lock");
-  const previous = await readFile(lock, "utf8");
+  const previous = await projectState(app);
+  // 只有 app 已锁定同源的第一版，能区分第二版没有入库和使用方本身没有选版权限。
+  const notInstalled = () => assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
+  const doc = await artifacts(2);
+  // 源清单用短路径 /defs/a，内联后数组的每一项都要按长动作名计算来源路径。
+  await put("feed/jr.yaml", {
+    ...doc, defs: { a: { module: "mark.mjs", catalog: Array(1200).fill(0) } },
+    exports: { actions: { ["x".repeat(8192)]: "$/defs/a" } },
+  });
+  await assert.rejects(manageDependencies("update", {}, app), /安装清单.*jr\.yaml.*展开超限/);
+  assert.deepEqual(await projectState(app), previous);
+  await notInstalled();
+  await check(app, 1);
 
-  const doc = await publish(2);
   // 一份约 540 KB 的 UTF-8 文本，内联两次才超过 1 MiB。
   const entry = { module: "mark.mjs", extra: "字".repeat(180_000) };
   await put("feed/jr.yaml", {
@@ -139,15 +148,9 @@ test("发行声明展开后超过 1 MiB，初装、更新和旧锁恢复都不�
   const fresh = await consumer("fresh", source);
   const freshLock = join(dirname(fresh), "jr.lock");
   const error = /安装清单.*jr\.yaml.*1 MiB/;
-  // 只有 app 已锁定同源的第一版，能区分第二版没有入库和使用方本身没有选版权限。
-  const notInstalled = () => assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
   await assert.rejects(manageDependencies("install", {}, fresh), error);
   assert(!existsSync(freshLock));
   await notInstalled();
-  await assert.rejects(manageDependencies("update", {}, app), error);
-  assert.equal(await readFile(lock, "utf8"), previous);
-  await notInstalled();
-  await check(app, 1);
 
   // 模拟旧版本已经写出的锁；不让当前的发行读取逻辑决定旧锁中的内容。
   const marker = {
@@ -162,51 +165,10 @@ test("发行声明展开后超过 1 MiB，初装、更新和旧锁恢复都不�
   await notInstalled();
 });
 
-test("内联到长动作名后缓存清单展开超限，更新不切锁也不发布该版", async t => {
-  const { consumer, publish, put } = await releaseFeed(t);
-  const app = await consumer("app", source);
-  await publish(1);
-  await manageDependencies("install", {}, app);
-  const lock = join(dirname(app), "jr.lock");
-  const previous = await readFile(lock);
-
-  const doc = await publish(2);
-  // 源清单用短路径 /defs/a，内联后数组的每一项都要按长动作名计算来源路径。
-  await put("feed/jr.yaml", {
-    ...doc, defs: { a: { module: "mark.mjs", catalog: Array(1200).fill(0) } },
-    exports: { actions: { ["x".repeat(8192)]: "$/defs/a" } },
-  });
-  await assert.rejects(manageDependencies("update", {}, app), /安装清单.*jr\.yaml.*展开超限/);
-  assert.deepEqual(await readFile(lock), previous);
-  await assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
-  await check(app, 1);
-});
-
-test("开发发行绑定与普通绑定同样安装、调用并在空缓存按锁恢复", async t => {
-  const { home, put, path, publish } = await releaseFeed(t);
-  const ordinary = await put("ordinary/jr.yaml", { plugins: { marker: { module: source, dev: false } } });
-  const development = await put("development/jr.yaml", { plugins: { marker: { module: source, dev: true } } });
-  await publish(1);
-  for (const file of [ordinary, development]) await manageDependencies("install", {}, file);
-  const ordinaryLock = await readFile(join(dirname(ordinary), "jr.lock"), "utf8");
-  const devLock = await readFile(join(dirname(development), "jr.lock"), "utf8");
-  assert.equal(devLock, ordinaryLock);
-  assert(!devLock.includes('"dev"'));
-  await check(ordinary, 1);
-  await check(development, 1);
-  await rename(home, join(path, "old-home"));
-  for (const file of [ordinary, development]) {
-    await manageDependencies("install", { frozenLockfile: true }, file);
-    await check(file, 1);
-  }
-  assert.equal(await readFile(join(dirname(development), "jr.lock"), "utf8"), devLock);
-});
-
-test("递归安装与空缓存恢复保留发行声明，用户同名键不参与选源或平台选择", async t => {
-  const { home, path, put, publish, manifest } = await releaseFeed(t);
-  const app = await put("app/jr.yaml", { plugins: { marker: { module: source, localOnly: true } } });
-  await publish(1);
-  const { doc } = edition(1);
+test("开发发行绑定保留作者同名键，空缓存按锁恢复后可调用两层动作", async t => {
+  const { home, path, put, artifacts, manifest } = await releaseFeed(t);
+  const app = await put("app/jr.yaml", { plugins: { marker: { module: source, dev: true, localOnly: true } } });
+  const doc = await artifacts(1);
   const data = { commands: [false, null, 0, ""], path: "./absent.json" };
   const extra = { source: { custom: 1 }, sourceName: null, platform: "author", manifest: [], manifestFields: data };
   const child = { ...doc, ...extra, name: "inner", exports: { ...doc.exports, custom: { mark: data } } };
@@ -214,9 +176,8 @@ test("递归安装与空缓存恢复保留发行声明，用户同名键不参�
   const parent = { ...doc, platform: null, plugins: { inner: { module: "./inner.yaml", config: data } } };
   await put("feed/jr.yaml", parent);
   await manageDependencies("install", {}, app);
-  const lock = join(dirname(app), "jr.lock");
-  const saved = await readFile(lock, "utf8");
-  assert(!saved.includes("localOnly"));
+  const saved = await projectState(app);
+  assert.doesNotMatch(saved.lock.toString(), /"localOnly"|"dev"/);
   async function verify() {
     const { file, pin } = await selectDependency(app, "marker", source);
     assert.equal(pin?.source, manifest);
@@ -229,41 +190,41 @@ test("递归安装与空缓存恢复保留发行声明，用户同名键不参�
     const installed = JSON.parse(await readFile(nested.file, "utf8"));
     for (const [key, value] of Object.entries(extra)) assert.deepEqual(installed[key], value, key);
     assert.deepEqual(installed.exports, child.exports);
-    await check(file, 1, "inner.");
+    return file;
   }
   await verify();
+  // 首次运行留到恢复后，避免同一缓存路径上已导入的模块替新文件作证。
   await rename(home, join(path, "old-home"));
   await put("feed/inner.yaml", { ...child, manifestFields: { ...data, commands: [null, false, 0, ""] } });
   await assert.rejects(manageDependencies("update", {}, app), /同版发行内容摘要不符/);
+  assert.deepEqual(await projectState(app), saved);
   await unlink(inner);
   await unlink(manifest);
   await manageDependencies("install", { frozenLockfile: true }, app);
-  await verify();
-  assert.equal(await readFile(lock, "utf8"), saved);
+  const restored = await verify();
+  await check(app, 1);
+  await check(restored, 1, "inner.");
+  assert.deepEqual(await projectState(app), saved);
 });
 
-test("两项目独立选版；旧版缺件不得改用新版，发行清单离线时仍按锁修复", async t => {
-  const { home, manifest, launcher, consumer, publish } = await releaseFeed(t);
-  const a = await consumer("A", source);
-  const b = await consumer("B", source);
+test("开发与普通绑定同锁、独立选版；旧版缺件不借新版，发行清单离线时仍按锁修复", async t => {
+  const { put, manifest, launcher, publish } = await releaseFeed(t);
+  const a = await put("A/jr.yaml", { plugins: { marker: { module: source, dev: true } } });
+  const b = await put("B/jr.yaml", { plugins: { marker: { module: source, dev: false } } });
   await publish(1);
   await assert.rejects(selectDependency(a, "marker", source), /global-jr install --in/);
   await assert.rejects(manageDependencies("install", { source: "local" }, a), /--source/);
   for (const file of [a, b]) await manageDependencies("install", {}, file);
-  await check(b, 1);
+  const before = await projectState(a);
+  assert.deepEqual(await readFile(join(dirname(b), "jr.lock")), before.lock);
   const { file: first } = await selectDependency(a, "marker", source);
   await publish(2);
   await manageDependencies("update", { target: "marker" }, b);
   await check(b, 2);
-  await check(a, 1);
-  const lock = join(dirname(a), "jr.lock");
-  const before = await readFile(lock, "utf8");
-  await manageDependencies("install", { target: manifest }, a);
-  assert(!existsSync(join(home, "jr.lock")));
-  assert(!existsSync(join(home, "jr.yaml")));
   await manageDependencies("use", { target: manifest });
   assert(!existsSync(launcher("stamp")));
-  assert.equal(await readFile(lock, "utf8"), before);
+  assert.deepEqual(await projectState(a), before);
+  assert.equal((await selectDependency(a, "marker", source)).file, first);
   await assert.rejects(selectDependency(a, "marker", source, "3.0.0"), /global-jr install marker@3\.0\.0 --in/);
   await unlink(join(dirname(first), "mark.mjs"));
   await assert.rejects(selectDependency(a, "marker", source), /1\.0\.0.*feed.*global-jr install --in/);
@@ -271,20 +232,23 @@ test("两项目独立选版；旧版缺件不得改用新版，发行清单离�
   await unlink(join(dirname(manifest), "1.0.0", "mark.mjs"));
   await manageDependencies("install", {}, a);
   await check(a, 1);
-  await check(b, 2);
-  assert.equal(await readFile(lock, "utf8"), before);
+  assert.equal((await selectDependency(b, "marker", source)).pin?.version, "2.0.0");
+  assert.deepEqual(await projectState(a), before);
 });
 
-test("按别名临时选版时脚本和动作来自同一发行版，本地公开命令仍支持 jr --version", async t => {
-  const { home, manifest, consumer, publish, put } = await releaseFeed(t);
-  const app = await consumer("app", source);
+test("预取后离线临时选版，脚本、详情和动作同版，不改声明和锁", async t => {
+  const { home, path, manifest, publish, put } = await releaseFeed(t);
+  const app = await put("app/jr.yaml", { plugins: { marker: source }, exports: { cli: { current: "$marker.version" } } });
   await publish(1);
   await manageDependencies("install", {}, app);
-  const lock = join(dirname(app), "jr.lock");
-  const original = await readFile(lock, "utf8");
+  const original = await projectState(app);
   await publish(2);
   await manageDependencies("install", { target: manifest }, app);
-  async function run(as: "jr" | "global-jr", ...args: string[]) {
+  assert.deepEqual(await projectState(app), original);
+  assert(!existsSync(join(home, "jr.yaml")));
+  assert(!existsSync(join(home, "jr.lock")));
+  await rename(dirname(manifest), join(path, "offline"));
+  async function run(as: "jr" | "global-jr", ...args: string[]): Promise<unknown> {
     const { stdout } = await promisify(execFile)(process.execPath, [sourceLauncher, ...args], {
       cwd: dirname(app), timeout: 15_000, windowsHide: true,
       env: { JR_INVOKED_AS: as, JR_HOME: home, HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot },
@@ -294,16 +258,15 @@ test("按别名临时选版时脚本和动作来自同一发行版，本地公�
   const version = ["--version", "2.0.0"];
   assert.deepEqual(await run("global-jr", "exec", "--in", ".", ...version, "--from", "marker", "--", "stamp", "two words"),
     [2, "two words"]);
-  const info = (...args: string[]) => run("global-jr", "show", "mark", "--from", "marker", "--in", ".", ...args);
-  assert.partialDeepStrictEqual(await info(...version), {
+  assert.deepEqual(await projectState(app), original);
+  assert.partialDeepStrictEqual(await run("global-jr", "show", "mark", "--from", "marker", "--in", ".", ...version), {
     name: "marker.mark", kind: "action", provider: "stamp", version: "2.0.0", schema: action.schema,
   });
-  assert.partialDeepStrictEqual(await info(), { name: "marker.mark", version: "1.0.0" });
-
-  await put("app/jr.yaml", { plugins: { marker: source }, exports: { cli: { current: "$marker.version" } } });
+  assert.deepEqual(await projectState(app), original);
   assert.equal(await run("jr", "--version", "marker@2.0.0", "current"), 2);
+  assert.deepEqual(await projectState(app), original);
   assert.equal(await run("jr", "current"), 1);
-  assert.equal(await readFile(lock, "utf8"), original);
+  assert.deepEqual(await projectState(app), original);
 });
 
 test("不经目录链接创建启动器，不覆盖或删除已有的非受管命令", async t => {
@@ -349,11 +312,14 @@ test("启动器保留带空格参数，只跟随所属项目更新；解除链�
 });
 
 test("普通项目可分别提供 jr 和 global-jr，独立链接和撤销，重名冲突保留原目标", async t => {
-  const { put, publish, launcher, linked } = await releaseFeed(t);
+  const { put, launcher, linked } = await releaseFeed(t);
   async function tool(name: string, command: string, version: number) {
-    await publish(version);
-    const { doc } = edition(version);
-    return put("feed/" + name + ".yaml", { ...doc, name, exports: { cli: { [command]: "cli.mjs" } } });
+    const { doc, files } = edition(version);
+    await put("feed/" + doc.version + "/cli.mjs", files["cli.mjs"]);
+    return put("feed/" + name + ".yaml", {
+      name, version: doc.version, exports: { cli: { [command]: "cli.mjs" } },
+      artifacts: { default: { "cli.mjs": doc.artifacts.default["cli.mjs"] } },
+    });
   }
   const one = await tool("one", "jr", 1);
   await manageDependencies("use", { target: one });
@@ -377,7 +343,7 @@ test("HTTPS 更新：优先当前平台，中断、平台不匹配或摘要错�
   const url = "https://fixture.invalid/feed/jr.yaml";
   const remote = await consumer("remote", url);
   const current = edition(1);
-  const next = edition(2, 'console.log("remote v2");\n');
+  const next = edition(2);
   const platform = process.platform + "-" + process.arch;
   const broken = { "other-platform": next.doc.artifacts.default };
   let mode = "first";
@@ -402,22 +368,22 @@ test("HTTPS 更新：优先当前平台，中断、平台不匹配或摘要错�
     return new Response(match[2] === "mark" ? files["mark.mjs"] : files["cli.mjs"]);
   });
   await manageDependencies("install", {}, remote);
-  const lock = join(dirname(remote), "jr.lock");
-  const original = await readFile(lock, "utf8");
-  assert.partialDeepStrictEqual(JSON.parse(original), { plugins: { marker: { exports: { actions: { mark: action } } } } });
-  await check(remote, 1);
+  const original = await projectState(remote);
+  const locked: unknown = JSON.parse(original.lock.toString());
+  assert.partialDeepStrictEqual(locked, { plugins: { marker: { exports: { actions: { mark: action } } } } });
   for (const [fault, reason] of [["interrupt", /连接中断/], ["platform", /平台/], ["digest", /摘要/]] as const) {
     mode = fault;
     await assert.rejects(manageDependencies("update", {}, remote), reason);
     assert.equal(cliDownloads.has(fault), fault !== "platform", fault);
-    assert.equal(await readFile(lock, "utf8"), original);
-    await check(remote, 1);
+    assert.deepEqual(await projectState(remote), original, fault);
+    assert.equal((await selectDependency(remote, "marker", url)).pin?.version, "1.0.0", fault);
   }
+  await check(remote, 1);
   mode = "success";
   await manageDependencies("update", {}, remote);
   mode = "offline";
   const { file: selected } = await selectDependency(remote, "marker", url);
-  await check(remote, 2);
+  const registry = await check(remote, 2);
   await check(selected, 1, "inner.");
-  assert(!(await loadActions(remote)).registry.has("marker.inner.mark"));
+  assert(!registry.has("marker.inner.mark"));
 });

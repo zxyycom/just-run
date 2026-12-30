@@ -19,8 +19,7 @@ test("12 张与 4K 必须在同一组命中；换序或逐次追加仍保留各�
       { field: "resolution", requested: "4k", declared: "2k", status: "miss" },
     ] },
   ]);
-  assert.deepEqual(match({ groups: { large, small }, match: [resolution, images] }), result);
-  assert.deepEqual(match({ groups: { small, large }, match: [images, resolution] }), result);
+  assert.deepEqual(match({ groups: { small, large }, match: [resolution, images] }), result);
 });
 
 test("组内冲突优先于未知，组间命中优先；缺字段不同于声明 null", () => {

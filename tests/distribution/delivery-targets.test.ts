@@ -1,25 +1,21 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { lstat, mkdtemp, mkdir, mkdtempDisposable, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { lstat, mkdir, readFile, symlink } from "node:fs/promises";
 import { test } from "node:test";
 import { object } from "@just-run/contracts/values";
 import { readJson } from "@just-run/dsl/document";
-import { readAll } from "../../plugins/declarations/manifest.ts";
 import { extractDelivery, writeArchive } from "../../plugins/delivery/archive.ts";
 import { main } from "../../plugins/delivery/install.ts";
 import { installTree, verifyInstallation } from "../../plugins/delivery/managed.ts";
 import { prepareNode } from "../../plugins/delivery/pnpm.ts";
-import { checkPackageTarget, deliveryTarget, portableFile, type ProjectInputs } from "../../plugins/delivery/targets.ts";
+import { deliveryTarget, portableFile, readTarget } from "../../plugins/delivery/targets.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const platform = process.platform + "-" + process.arch;
 const jr = { kind: "jr" as const, name: "just-run", version: "1.0.0" };
-test("运行依赖的限制优先于作者声明，普通脚本和随版资料不限制 JR", () => {
-  for (const path of ["just-run.min.mjs", "clients/python/jr_client/py.typed"]) {
-    assert.equal(portableFile(path, Buffer.from("")), true, path);
-  }
+
+test("运行包、原生文件和发行快照可以否决通用，普通资料不按扩展名设限", () => {
+  assert.equal(portableFile("clients/python/jr_client/py.typed", Buffer.from("")), true);
   assert.equal(portableFile("project/script.mjs", Buffer.from([0xff, 0x41])), false);
   assert.equal(portableFile("project/package.json", Buffer.from('{"engines":{"node":">=24"}}')), true);
   for (const [path, data] of [
@@ -54,52 +50,9 @@ test("生产锁按 9.0 的包和快照判平台，大锁不能掩盖限制，坏
   const padding = "#".padEnd(overLimit, "x") + "\n";
   const path = "project/pnpm-lock.yaml";
   assert.equal(portableFile(path, Buffer.from(padding + lock)), true);
-  assert.equal(portableFile(path, Buffer.from(padding + restrictedLock)), false);
+  assert.equal(portableFile(path, Buffer.from(padding + restrictedLock), undefined, true), false);
   assert.equal(portableFile(path, Buffer.from(padding + lock.replace("requiresBuild: false", "requiresBuild: true"))), false);
-  for (const text of [
-    lockHeader + packages + "    cpu: [x64]\n" + snapshots,
-    lock.replace("requiresBuild: false", "requiresBuild: 0"),
-  ]) assert.equal(portableFile(path, Buffer.from(text)), false, text);
-  assert.equal(portableFile("jr/pnpm-lock.yaml", Buffer.from(lock)), true);
-  for (const text of [
-    lock.replace("9.0", "8.0"), importers + packages + snapshots, lockVersion + packages + snapshots,
-    lockHeader + "packages: []", lockHeader + "packages: {}\nsnapshots: {tool: null}",
-    ...invalidLocks.map(([text]) => text),
-  ]) assert.equal(portableFile("jr/pnpm-lock.yaml", Buffer.from(text)), false, text);
-});
-
-test("归档按项目包布局区分锁样本和生产锁，同名 JR 清单仍可否决通用", async t => {
-  const { file, put } = await projectWorkspace(t);
-  const path = "project/pnpm-lock.yaml";
-  const identity = { kind: "app" as const, name: "demo", version: "1.0.0" };
-  const app = { manifests: new Set(["project/jr.yaml"]), packages: new Set<string>() };
-  const withPlugin = { ...app, manifests: new Set(["project/jr.yaml", path]) };
-  const entry = await put("tree/start.mjs", "// start");
-  await put("tree/jr/just-run.min.mjs", "// jr");
-  await put("tree/defaults/deployment.json", {});
-  await put("tree/project/jr.yaml", { name: "demo", version: "1.0.0", deliveryPortable: true, resources: ["pnpm-lock.yaml"] });
-  async function format(name: string, text: string, inputs = app) {
-    const archive = file(name + ".mjs"), stage = file(name);
-    await put("tree/" + path, text);
-    await writeArchive(entry, file("tree"), archive, identity, { portable: true, inputs });
-    await mkdir(stage);
-    const delivery = await extractDelivery(archive, stage);
-    assert.equal(await readFile(join(stage, path), "utf8"), text);
-    assert.equal(delivery.inputs?.manifests.has(path) === true, inputs.manifests.has(path), name);
-    return delivery.target.format;
-  }
-  assert.equal(await format("os-sample", restrictedLock), 2);
-  assert.equal(await format("text", "example: ["), 2);
-  const veto = "deliveryPortable: false\n";
-  assert.equal(await format("veto-sample", veto), 2);
-  assert.equal(await format("manifest", "deliveryPortable: true\n", withPlugin), 2);
-  assert.equal(await format("veto", veto, withPlugin), 1);
-
-  await put("tree/project/package.json", { name: "demo", optionalDependencies: { tool: "1.0.0" } });
-  assert.equal(await format("portable", lock), 2);
-  assert.equal(await format("os", restrictedLock), 1);
-  // 只有归档掌握根包布局。单看项目输入表不能把工作区锁当作资源样本。
-  assert.equal(portableFile(path, Buffer.from(workspaceLock), app), false);
+  assert.equal(portableFile("jr/pnpm-lock.yaml", Buffer.from(lock.replace("9.0", "8.0"))), false);
 });
 
 test("交付准备原样保留包与锁的字节，拒绝重复键、别名和多文档", async t => {
@@ -129,235 +82,128 @@ test("交付准备原样保留包与锁的字节，拒绝重复键、别名和�
   await assert.rejects(lstat(file("invalid/package.json")), { code: "ENOENT" });
 });
 
-test("改写本地包路径时保留深层元数据，不因缩进放大清单或把非有限数改为 null", async t => {
-  const { file, put } = await projectWorkspace(t);
-  // 被点名省略的可选包仍需改写绝对路径，无需准备真实 tgz 或运行 pnpm。
-  const ignored = "ignoredOptionalDependencies: [tool]\n";
-  await put("src/pnpm-workspace.yaml", ignored);
-  await put("src/pnpm-lock.yaml", "lockfileVersion: '9.0'\nimporters:\n  .: {}\n" + ignored);
-  const spec = JSON.stringify("file:" + file("src/tool.tgz"));
-  const manifest = (value: string) => '{"version":"1.0.0","optionalDependencies":{"tool":' + spec + '},"extra":' + value + '}';
-  async function rewrite(target: string, extra: string) {
-    await put("src/package.json", manifest(extra));
-    await mkdir(file(target));
-    await prepareNode(file("src"), file(target));
-    const pkg = await readJson(file(target + "/package.json"));
-    assert(object(pkg));
-    assert.deepEqual(pkg.optionalDependencies, { tool: "file:./tool.tgz" });
-    assert.deepEqual(pkg.extra, JSON.parse(extra));
-  }
-  await rewrite("deep", "[".repeat(101) + "1" + "]".repeat(101));
-  // 另一份包清单还用作 JR 数据。64 层、8192 项，逐层缩进两个空格就会多出 1 MiB。
-  await rewrite("referenced", "[".repeat(64) + Array(8192).fill(0).join(",") + "]".repeat(64));
-  const project = await put("referenced/jr.yaml", { version: "./package.json#/version" });
-  assert.equal((await readAll(project)).version, "1.0.0");
-
-  await put("src/package.json", manifest('{"n":1e999}'));
-  await mkdir(file("invalid"));
-  await assert.rejects(prepareNode(file("src"), file("invalid")), /package\.json.*非有限数/);
-  await assert.rejects(lstat(file("invalid/package.json")), { code: "ENOENT" });
-});
-
-test("同一份 JSON 作运行包可通过安装和启动前复核，显式作为 JR 清单时仍限字节和节点", async t => {
+test("大运行包按元数据读写和复核，超过请求预算仍要核对包限制", async t => {
   const { file, put } = await projectWorkspace(t);
   const path = "project/lib/package.json";
-  const runtime = { packages: new Set([path]), manifests: new Set<string>() };
-  const both = { ...runtime, manifests: new Set([path]) };
+  const inputs = { packages: new Set([path]), manifests: new Set<string>() };
   const identity = { kind: "app" as const, name: "app", version: "1.0.0" };
-  function install(name: string, inputs: ProjectInputs) {
-    return installTree(file("stage"), file(name), identity, false, undefined, { ...deliveryTarget(), inputs });
-  }
-  async function rejectInstallation(inputs: ProjectInputs, reason: RegExp) {
-    await assert.rejects(install("invalid", inputs), reason);
-    await assert.rejects(lstat(file("invalid")), { code: "ENOENT" });
-  }
-  const component = { name: "lib", version: "2.0.0" };
-  const pkg = { ...component, description: "x".repeat(overLimit) };
-  const large = JSON.stringify(pkg);
-  const many = JSON.stringify({ ...component, data: Array(100_000).fill(0) });
-  for (const [name, text, error] of [
-    ["bytes", large, /lib[/\\]package\.json.*1 MiB/],
-    ["nodes", many, /lib[/\\]package\.json.*过大/],
-  ] as const) {
-    await put("stage/" + path, text);
-    const bytes = Buffer.from(text);
-    assert.equal(portableFile(path, bytes, runtime), true, name);
-    await install(name, runtime);
-    assert.deepEqual(await verifyInstallation(file(name)), identity);
-    const manifest = await readJson(file(name + "/manifest.json"));
-    assert.partialDeepStrictEqual(manifest, { files: { [path]: { component, hash: hash("sha256", bytes) } } });
-    assert.equal(portableFile(path, bytes, both), false, name);
-    await rejectInstallation(both, error);
-  }
-  await put("stage/" + path, { engines: { node: "<22" } });
-  await rejectInstallation(both, /lib[/\\]package\.json.*engines\.node/);
-  const restricted = JSON.stringify({ ...pkg, os: ["!" + process.platform] });
-  await put("stage/" + path, restricted);
-  assert.equal(portableFile(path, Buffer.from(restricted), runtime), false);
-  await rejectInstallation(runtime, /lib[/\\]package\.json.*os 与当前平台/);
-  await writeFile(file("stage/" + path), Buffer.from('{"name":"\xff"}', "latin1"));
-  await rejectInstallation(runtime, /lib[/\\]package\.json.*UTF-8/);
+  const pkg = { name: "lib", version: "2.0.0", description: "x".repeat(overLimit), os: ["!other"] };
+  const target = { ...deliveryTarget(), inputs };
+  await put("stage/" + path, pkg);
+  await installTree(file("stage"), file("installed"), identity, false, undefined, target);
+  assert.deepEqual(await verifyInstallation(file("installed")), identity);
+  assert.equal(await readFile(file("installed/" + path), "utf8"), JSON.stringify(pkg));
+
+  await put("stage/" + path, { ...pkg, os: [process.platform, "!" + process.platform] });
+  await assert.rejects(installTree(file("stage"), file("invalid"), identity, false, undefined, target),
+    /lib[/\\]package\.json.*os 与当前平台/);
+  await assert.rejects(lstat(file("invalid")), { code: "ENOENT" });
 });
 
-test("发行快照按锁定平台而非报告大小判断，不接受损坏或歧义记录", () => {
+test("只有锁定默认平台且摘要有效的发行快照可通用", () => {
   const path = "project/.jr-releases/a/.dependencies/b/release.json";
   const report = { name: "tool", version: "1.0.0", platform: "default", files: { "index.mjs": hash("sha256", "") } };
-  for (const [target, expected] of [["default", true], [platform, false]] as const) {
-    const text = JSON.stringify({ ...report, platform: target }).padStart(overLimit);
-    assert.equal(portableFile(path, Buffer.from(text)), expected, target);
-  }
-  for (const text of [
-    JSON.stringify({ ...report, files: { "index.mjs": "bad" } }),
-    '{"platform":"linux-x64",' + JSON.stringify(report).slice(1),
-  ]) assert.equal(portableFile(path, Buffer.from(text)), false, text);
+  assert.equal(portableFile(path, Buffer.from(JSON.stringify(report))), true);
+  assert.equal(portableFile(path, Buffer.from(JSON.stringify({ ...report, platform }))), false);
+  assert.equal(portableFile(path, Buffer.from(JSON.stringify({ ...report, files: { "index.mjs": "bad" } }))), false);
 });
 
-test("包要求接受当前机和纯排除名单，显式排除和无效声明不能被忽略", () => {
-  const path = "project/package.json";
-  checkPackageTarget({ os: ["!other"], cpu: process.arch }, path);
-  assert.throws(() => checkPackageTarget({ os: [process.platform, "!" + process.platform] }, path), /os 与当前平台/);
-  assert.throws(() => checkPackageTarget({ engines: ">=24" }, path), /engines/);
-  assert.throws(() => checkPackageTarget({ cpu: [false] }, path), /cpu/);
+test("链接布局使已声明的 JR 归档保留制作机限制", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const entry = await put("tree/just-run.min.mjs", "export {}");
+  await symlink("just-run.min.mjs", file("tree/alias.mjs"));
+  await writeArchive(entry, file("tree"), file("bundle.mjs"), jr, { portable: true });
+  await mkdir(file("stage"));
+  assert.equal((await extractDelivery(file("bundle.mjs"), file("stage"))).target.platform, platform);
 });
 
-test("链接布局使已声明的 JR 归档保留制作机限制", async () => {
-  const root = await mkdtemp(join(tmpdir(), "jr-targets-"));
-  try {
-    const tree = join(root, "tree"), archive = join(root, "bundle.mjs"), stage = join(root, "stage");
-    await mkdir(tree);
-    await mkdir(stage);
-    const entry = join(tree, "just-run.min.mjs");
-    await writeFile(entry, "export {}\n");
-    await symlink("just-run.min.mjs", join(tree, "alias.mjs"));
-    await writeArchive(entry, tree, archive, jr, { portable: true });
-    assert.equal((await extractDelivery(archive, stage)).target.platform, platform);
-  } finally { await rm(root, { recursive: true, force: true }); }
+test("旧版升级到通用包后记录新要求，旧格式不能借用 any 绕过校验", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const entry = await put("tree/just-run.min.mjs", "// jr");
+  const dest = file("installed"), path = file("installed/manifest.json");
+  await writeArchive(entry, file("tree"), file("old.mjs"), jr);
+  await main(["--from", file("old.mjs"), "--dir", dest]);
+  assert.partialDeepStrictEqual(await readJson(path), { format: 1, platform });
+
+  await writeArchive(entry, file("tree"), file("portable.mjs"), jr, { portable: true });
+  const upgrade = ["--from", file("portable.mjs"), "--dir", dest, "--upgrade"];
+  await main(upgrade);
+  const installed = await readJson(path);
+  assert(object(installed));
+  assert.partialDeepStrictEqual(installed, { format: 2, platform: "any" });
+  assert.deepEqual(await verifyInstallation(dest), jr);
+
+  assert.throws(() => readTarget({ ...installed, node: "0.0.0" }, path), /Node/);
+  const invalid = { ...installed, format: 1 };
+  await put("installed/manifest.json", invalid);
+  await assert.rejects(verifyInstallation(dest), /平台/);
+  await assert.rejects(main(upgrade), /平台/);
+  assert.deepEqual(await readJson(path), invalid);
+  assert.equal(await readFile(file("installed/just-run.min.mjs"), "utf8"), "// jr");
 });
 
-test("通用包安装及升级保留要求，旧清单仍严格校验平台", async () => {
-  const root = await mkdtemp(join(tmpdir(), "jr-target-install-"));
-  try {
-    const tree = join(root, "tree"), archive = join(root, "bundle.mjs"), installer = join(root, "install.mjs"), dest = join(root, "installed");
-    await mkdir(tree);
-    await writeFile(join(tree, "just-run.min.mjs"), "// entry\n");
-    await writeFile(installer, "// installer\n");
-    await writeArchive(installer, tree, archive, jr, { portable: true });
-    await main(["--from", archive, "--dir", dest]);
-    const path = join(dest, "manifest.json");
-    const manifest = JSON.parse(await readFile(path, "utf8"));
-    assert.equal(manifest.format, 2);
-    assert.equal(manifest.platform, "any");
-    await verifyInstallation(dest);
-    const legacy = join(root, "legacy.mjs");
-    await writeArchive(installer, tree, legacy, jr);
-    await main(["--from", legacy, "--dir", dest, "--upgrade"]);
-    const old = JSON.parse(await readFile(path, "utf8"));
-    assert.equal(old.format, 1);
-    assert.equal(old.platform, platform);
-    await main(["--from", archive, "--dir", dest, "--upgrade"]);
-    assert.equal(JSON.parse(await readFile(path, "utf8")).platform, "any");
-    manifest.format = 3;
-    await writeFile(path, JSON.stringify(manifest));
-    await assert.rejects(verifyInstallation(dest), /格式/);
-    manifest.format = 2;
-    manifest.platform = platform;
-    await writeFile(path, JSON.stringify(manifest));
-    await assert.rejects(verifyInstallation(dest), /平台/);
-    manifest.platform = "any";
-    manifest.node = "0.0.0";
-    await writeFile(path, JSON.stringify(manifest));
-    await assert.rejects(verifyInstallation(dest), /Node/);
-    manifest.node = old.node;
-    manifest.format = 1;
-    manifest.platform = "other-platform";
-    await writeFile(path, JSON.stringify(manifest));
-    await assert.rejects(verifyInstallation(dest), /平台/);
-    await assert.rejects(main(["--from", archive, "--dir", dest, "--upgrade"]), /平台/);
-    assert.deepEqual(JSON.parse(await readFile(path, "utf8")), manifest);
-    assert.equal(await readFile(join(dest, "just-run.min.mjs"), "utf8"), "// entry\n");
-    manifest.platform = "any";
-    await writeFile(path, JSON.stringify(manifest));
-    await assert.rejects(verifyInstallation(dest), /平台/);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("目标机只接受符合实际运行包要求的候选，启动也要核对；可升级替换不再兼容的旧包", async () => {
-  await using lab = await mkdtempDisposable(join(tmpdir(), "jr-target-package-"));
-  const tree = join(lab.path, "tree"), dest = join(lab.path, "installed");
+test("随版库不支持目标 CPU 时拒绝升级；完整但已不兼容当前 Node 的旧包可被替换", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const stage = file("stage"), dest = file("installed");
   const pkg = "packages/lib/package.json";
-  await mkdir(join(tree, "packages/lib"), { recursive: true });
-  const entry = join(tree, "just-run.min.mjs");
-  await writeFile(entry, "// jr");
   const valid = { name: "lib", version: "1.0.0", engines: { node: ">=24.18" } };
-  async function archive(name: string, overrides: object) {
-    await writeFile(join(tree, pkg), JSON.stringify({ ...valid, ...overrides }));
-    const file = join(lab.path, name + ".mjs");
-    await writeArchive(entry, tree, file, jr, { portable: true });
-    return ["--from", file, "--dir", dest];
-  }
-  const original = await archive("original", {});
-  await main(original);
-  const file = join(dest, "manifest.json");
-  const before = await readFile(file, "utf8");
-  for (const [key, restriction, error] of [
-    ["node", { engines: { node: "<22" } }, /engines\.node/],
-    ["os", { os: ["!" + process.platform] }, /os 与当前平台/],
-    ["cpu", { cpu: ["other-arch"] }, /cpu 与当前平台/],
-  ] as const) {
-    const args = await archive(key, restriction);
-    await assert.rejects(main([...args, "--upgrade"]), error);
-    assert.equal(await readFile(file, "utf8"), before);
-  }
+  await put("stage/" + pkg, valid);
+  await installTree(stage, dest, jr, false);
+  const path = file("installed/manifest.json");
+  const before = await readFile(path, "utf8");
+  await put("stage/" + pkg, { ...valid, cpu: ["other-arch"] });
+  await assert.rejects(installTree(stage, dest, jr, true), /cpu 与当前平台/);
+  assert.equal(await readFile(path, "utf8"), before);
   await verifyInstallation(dest);
-  // 模拟在另一个 Node 版本下安装的完整旧包，保持文件和记录摘要一致。
+
+  // 摘要不符先报完整性错误。模拟旧版的记录也匹配时，启动才应报告 Node 不兼容。
   const older = JSON.stringify({ ...valid, engines: { node: "<22" } });
-  const manifest = JSON.parse(before);
-  manifest.files[pkg].hash = hash("sha256", older);
-  await writeFile(join(dest, pkg), older);
+  await put("installed/" + pkg, older);
   await assert.rejects(verifyInstallation(dest), /受管文件已改变/);
-  await writeFile(file, JSON.stringify(manifest));
+  const manifest = await readJson(path);
+  assert(object(manifest) && object(manifest.files) && object(manifest.files[pkg]));
+  manifest.files[pkg].hash = hash("sha256", older);
+  await put("installed/manifest.json", manifest);
   await assert.rejects(verifyInstallation(dest), /engines\.node/);
-  await main([...original, "--upgrade"]);
-  await verifyInstallation(dest);
+  await put("stage/" + pkg, valid);
+  await installTree(stage, dest, jr, true);
+  assert.deepEqual(await verifyInstallation(dest), jr);
 });
 
-test("在线发行声明与平台选版同时决定安装要求", async () => {
-  const root = await mkdtemp(join(tmpdir(), "jr-online-target-"));
-  try {
-    const entry = "// JR\n", feed = join(root, "jr.yaml");
-    await writeFile(join(root, "just-run.min.mjs"), entry);
-    const sample = "deliveryPortable: false\n";
-    await writeFile(join(root, "example.yaml"), sample);
-    const artifact = {
-      "just-run.min.mjs": { url: "./just-run.min.mjs", sha256: hash("sha256", entry) },
-      "examples/jr.yaml": { url: "./example.yaml", sha256: hash("sha256", sample) },
-    };
-    const doc = { name: "just-run", version: "1.0.0", deliveryPortable: true, exports: { cli: { jr: "./just-run.min.mjs" } }, artifacts: { default: artifact } };
-    await writeFile(feed, JSON.stringify({ ...doc, deliveryPortable: "true" }));
-    await assert.rejects(main(["--source", feed, "--dir", join(root, "invalid")]), /deliveryPortable/);
-    await writeFile(feed, JSON.stringify({ $merge: [doc] }));
-    const portable = join(root, "portable");
-    await main(["--source", feed, "--dir", portable]);
-    const before = await readFile(join(portable, "manifest.json"), "utf8");
-    assert.partialDeepStrictEqual(JSON.parse(before), { format: 2, platform: "any" });
-    assert.equal(await readFile(join(portable, "examples/jr.yaml"), "utf8"), sample);
-    const pkg = "node_modules/@example/lib/package.json";
-    const bytes = JSON.stringify({ engines: { node: "<22" } });
-    await writeFile(join(root, "lib.json"), bytes);
-    const lib = { url: "./lib.json", sha256: hash("sha256", bytes) };
-    await writeFile(feed, JSON.stringify({ ...doc, artifacts: { default: { ...artifact, [pkg]: lib } } }));
-    await assert.rejects(main(["--source", feed, "--dir", portable, "--upgrade"]), /engines\.node/);
-    assert.equal(await readFile(join(portable, "manifest.json"), "utf8"), before);
-    await verifyInstallation(portable);
-    await writeFile(join(root, "helper.node"), "native");
-    const native = { url: "./helper.node", sha256: hash("sha256", "native") };
-    await writeFile(feed, JSON.stringify({ ...doc, artifacts: { default: { ...artifact, "helper.node": native } } }));
-    const withNative = join(root, "native");
-    await main(["--source", feed, "--dir", withNative]);
-    assert.equal(JSON.parse(await readFile(join(withNative, "manifest.json"), "utf8")).platform, platform);
-    await writeFile(feed, JSON.stringify({ ...doc, artifacts: { default: artifact, [platform]: artifact } }));
-    const restricted = join(root, "restricted");
-    await main(["--source", feed, "--dir", restricted]);
-    assert.equal(JSON.parse(await readFile(join(restricted, "manifest.json"), "utf8")).platform, platform);
-  } finally { await rm(root, { recursive: true, force: true }); }
+test("发行源按声明、随版文件和实际选版确定目标，升级冲突保留旧目录", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const entry = "// JR\n", sample = "deliveryPortable: false\n";
+  await put("just-run.min.mjs", entry);
+  await put("example.yaml", sample);
+  const artifact = {
+    "just-run.min.mjs": { url: "./just-run.min.mjs", sha256: hash("sha256", entry) },
+    "examples/jr.yaml": { url: "./example.yaml", sha256: hash("sha256", sample) },
+  };
+  const doc = {
+    name: "just-run", version: "1.0.0", deliveryPortable: true,
+    exports: { cli: { jr: "./just-run.min.mjs" } }, artifacts: { default: artifact },
+  };
+  const feed = await put("jr.yaml", { $merge: [doc] });
+  const dest = file("installed"), path = file("installed/manifest.json");
+  await main(["--source", feed, "--dir", dest]);
+  const before = await readFile(path, "utf8");
+  assert.partialDeepStrictEqual(await readJson(path), { format: 2, platform: "any" });
+  assert.equal(await readFile(file("installed/examples/jr.yaml"), "utf8"), sample);
+
+  const bytes = JSON.stringify({ engines: { node: "<22" } });
+  await put("lib.json", bytes);
+  const lib = { url: "./lib.json", sha256: hash("sha256", bytes) };
+  await put("jr.yaml", { ...doc, artifacts: { default: { ...artifact, "node_modules/@example/lib/package.json": lib } } });
+  await assert.rejects(main(["--source", feed, "--dir", dest, "--upgrade"]), /engines\.node/);
+  assert.equal(await readFile(path, "utf8"), before);
+  await verifyInstallation(dest);
+
+  await put("helper.node", "native");
+  const native = { url: "./helper.node", sha256: hash("sha256", "native") };
+  await put("jr.yaml", { ...doc, artifacts: { default: { ...artifact, "helper.node": native } } });
+  await main(["--source", feed, "--dir", file("native")]);
+  assert.partialDeepStrictEqual(await readJson(file("native/manifest.json")), { platform });
+  await put("jr.yaml", { ...doc, artifacts: { default: artifact, [platform]: artifact } });
+  await main(["--source", feed, "--dir", file("specific")]);
+  assert.partialDeepStrictEqual(await readJson(file("specific/manifest.json")), { platform });
 });

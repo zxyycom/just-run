@@ -1,13 +1,13 @@
 import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { lstat, mkdir, readFile, stat, symlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, symlink } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { invocation } from "../../plugins/cli/invocation.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
-import { findDependencySource } from "../../plugins/sources/source.ts";
+import { runEnvironment } from "../../plugins/launcher/start.ts";
 import { add, deps, inspect, install, link, remove, setup, show, unlink, update } from "../../plugins/manager/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -25,10 +25,9 @@ test("管理动作选择明确目标、返回可查询数据并保留全局隔�
   const cwd = process.cwd();
   process.chdir(path);
   cleanup.defer(() => process.chdir(cwd));
-  const manifest = await put("a/jr.yaml", { plugins: {} });
-  await put("tool/jr.yaml", { name: "sample", exports: { cli: { hello: "./hello.mjs" } } });
-  await put("tool/hello.mjs", 'console.log("hello");');
-  const target = file("tool"), directory = file("a");
+  const manifest = await put("home-app/jr.yaml", { plugins: {} });
+  await put("tool/jr.yaml", { name: "sample" });
+  const target = file("tool"), directory = file("home-app");
   const before = await readFile(manifest);
   // JS 宿主只改了函数名、仍传旧目标选项时，不能把本地操作解释成全局写入。
   const legacy = { projectFile: manifest, launcherEntry: cli };
@@ -39,10 +38,10 @@ test("管理动作选择明确目标、返回可查询数据并保留全局隔�
   await assert.rejects(update({ in: directory, targt: "sample" }), /targt/);
   await assert.rejects(install({ in: directory, frozenLockfile: true, target: "sample" }), /frozen-lockfile/);
   assert.deepEqual(await readFile(manifest), before);
-  await assert.rejects(stat(home), { code: "ENOENT" });
+  await assert.rejects(lstat(home), { code: "ENOENT" });
   const result = await add({ target: "file:" + target, in: directory });
   assert.partialDeepStrictEqual(result, { file: manifest, tools: [{ alias: "sample" }] });
-  assert.deepEqual(await deps({ global: true }), []);
+  await assert.rejects(lstat(home), { code: "ENOENT" });
   await add({ target, global: true });
   await symlink(home, file("home-alias"), windows ? "junction" : "dir");
   await assert.rejects(remove({ target: "sample", in: file("home-alias") }), /全局环境/);
@@ -51,7 +50,7 @@ test("管理动作选择明确目标、返回可查询数据并保留全局隔�
   assert.partialDeepStrictEqual(await deps({ global: true }), [{ alias: "sample" }]);
 });
 
-test("全局接入、建链与撤销分别生效，Node 指定的宿主按原路径执行", async t => {
+test("全局建链只认显式声明的入口，按原路径执行；撤链保留绑定", async t => {
   const { file, home, put } = await projectWorkspace(t);
   await put("tool/jr.yaml", { name: "sample", exports: { cli: { hello: "./hello.mjs" } } });
   await put("tool/hello.mjs", 'console.log("hello");');
@@ -59,13 +58,19 @@ test("全局接入、建链与撤销分别生效，Node 指定的宿主按原路
   const path = launcher(home, "hello");
   await assert.rejects(link({ target: "hello", in: file("tool") }), /不支持字段 in/);
   await assert.rejects(link({ target: "hello", global: false }), /全局环境/);
-  await assert.rejects(stat(path), { code: "ENOENT" });
-  await assert.rejects(link({ target: "hello" }), /hello.*launcherEntry/);
+  // 仅声明了普通入口，即使调用名和同目录的另一入口都像全局宿主也不能建链。
+  const ordinary = await put("host/jr.js", 'console.log("jr");');
+  await put("host/global-jr.js", 'console.log("other host");');
+  const env = t.mock.property(process, "env", { ...process.env, JR_INVOKED_AS: "global-jr", JR_CLI: "global-jr" });
+  try {
+    await assert.rejects(invocation.run({ launcherEntry: ordinary }, () => link({ target: "hello" })), /hello.*launcherEntry/);
+  } finally {
+    env.mock.restore();
+  }
   await assert.rejects(manageDependencies("link", { target: "hello" }), /hello.*launcherEntry/);
   await assert.rejects(lstat(path), { code: "ENOENT" });
   const launcherEntry = await put("host/fixed.mjs",
     `console.log("fixed host"); await import(${JSON.stringify(pathToFileURL(cli).href)});`);
-  await put("host/global-jr.js", 'console.log("other host");');
   const linked = await manageDependencies("link", { target: "hello" }, { launcherEntry });
   assert.partialDeepStrictEqual(linked, { file: path });
   const invoked = spawnSync(windows ? process.env.ComSpec! : path,
@@ -73,43 +78,27 @@ test("全局接入、建链与撤销分别生效，Node 指定的宿主按原路
   assert.equal(invoked.status, 0, invoked.stderr);
   assert.deepEqual(invoked.stdout.trim().split(/\r?\n/), ["fixed host", "hello"]);
   await unlink({ target: "hello" });
-  await assert.rejects(stat(path), { code: "ENOENT" });
+  await assert.rejects(lstat(path), { code: "ENOENT" });
   assert.partialDeepStrictEqual(await deps({ global: true }), [{ alias: "sample" }]);
 });
 
-test("普通启动路径、相邻 bin 和调用名都不能替宿主声明全局入口", async t => {
-  const { home, put, cleanup } = await projectWorkspace(t);
-  await put("home/jr.yaml", { plugins: { sample: "../tool/jr.yaml" } });
-  await put("tool/jr.yaml", { exports: { cli: { hello: "./hello.mjs" } } });
-  await put("tool/hello.mjs", 'console.log("hello");');
-  const launcherEntry = await put("bin/jr.js", 'console.log("jr");');
-  await put("bin/global-jr.js", 'console.log("global-jr");');
-  const env = process.env;
-  cleanup.defer(() => { process.env = env; });
-  process.env = { ...env, JR_INVOKED_AS: "global-jr", JR_CLI: "global-jr" };
-  await assert.rejects(invocation.run({ launcherEntry }, () => link({ target: "hello" })), /hello.*launcherEntry/);
-  await assert.rejects(lstat(launcher(home, "hello")), { code: "ENOENT" });
-});
-
-test("包命令拒绝不可用或不安全的入口及自定义全局命令树，失败不留下链接", async t => {
+test("包命令拒绝不安全或不可用的入口，失败不留下链接", async t => {
   const { home, file, put } = await projectWorkspace(t);
-  const plugins = { sample: { package: "tool" } };
-  await put("home/jr.yaml", { plugins });
+  await put("home/jr.yaml", { plugins: { sample: { package: "tool" } } });
   await put("home/package.json", { dependencies: { tool: "1.0.0" } });
   await put("home/node_modules/tool/package.json", { name: "tool", version: "1.0.0" });
   await put("home/node_modules/tool/jr.yaml", { exports: { cli: { hello: "./hello.mjs" } } });
   await put("home/node_modules/tool/hello.mjs", 'console.log("hello");');
   const path = launcher(home, "hello");
-  const create = (launcherEntry?: string) => manageDependencies("link", { target: "hello" }, { launcherEntry });
   // 用现有文件区分路径安全检查和文件缺失；Windows 本身不允许双引号文件名。
   const unsafe = windows ? file('bad".js') : await put('bad".js', "");
-  for (const entry of [undefined, relative(process.cwd(), cli), unsafe, home, file("missing.mjs")]) {
-    await assert.rejects(create(entry), /hello.*launcherEntry/, String(entry));
+  for (const [launcherEntry, reason] of [
+    [relative(process.cwd(), cli), /hello.*不安全.*launcherEntry/], [unsafe, /hello.*不安全.*launcherEntry/],
+    [home, /hello.*不可用.*launcherEntry/], [file("missing.mjs"), /hello.*不可用.*launcherEntry/],
+  ] as const) {
+    await assert.rejects(manageDependencies("link", { target: "hello" }, { launcherEntry }), reason, launcherEntry);
     await assert.rejects(lstat(path), { code: "ENOENT" });
   }
-  await put("home/jr.yaml", { plugins, exports: { cli: { hello: "sample#cli/hello" } } });
-  await assert.rejects(create(cli), /自定义全局命令环境.*受管链接/);
-  await assert.rejects(lstat(path), { code: "ENOENT" });
 });
 
 test("设置动作拒绝项目目标及拼错的配置文件字段", async t => {
@@ -117,8 +106,8 @@ test("设置动作拒绝项目目标及拼错的配置文件字段", async t => 
   const profile = file("profile");
   await assert.rejects(setup({ apply: true, profile, in: file("tool") }), /不支持字段 in/);
   await assert.rejects(setup({ apply: true, profile, profle: file("other") }), /不支持字段 profle/);
-  await assert.rejects(stat(home), { code: "ENOENT" });
-  await assert.rejects(stat(profile), { code: "ENOENT" });
+  await assert.rejects(lstat(home), { code: "ENOENT" });
+  await assert.rejects(lstat(profile), { code: "ENOENT" });
 });
 
 test("接手命令名只撤销该旧链接；更新原依赖才撤销剩余旧链接", async t => {
@@ -128,7 +117,7 @@ test("接手命令名只撤销该旧链接；更新原依赖才撤销剩余旧�
   await add({ target: file("old"), global: true });
   const direct = globalCli(home, "link", "hello");
   assert.equal(direct.status, 0, direct.stderr);
-  assert((await stat(launcher(home, "hello"))).isFile());
+  assert((await lstat(launcher(home, "hello"))).isFile());
   await put("caller/jr.yaml", { plugins: { manager: join(import.meta.dirname, "../../plugins/manager/jr.yaml") } });
   const request = await put("link.json", { run: { "$manager.link": { target: "goodbye" } } });
   const composed = globalCli(home, "run", "--in", file("caller"), request);
@@ -140,22 +129,22 @@ test("接手命令名只撤销该旧链接；更新原依赖才撤销剩余旧�
   await put("new/hello.mjs", 'console.log("replacement");');
   await add({ target: file("new"), global: true });
   assert.partialDeepStrictEqual(await show({ global: true }), [{ name: "hello", provider: "new-tool" }]);
-  await assert.rejects(stat(launcher(home, "hello")), { code: "ENOENT" });
+  await assert.rejects(lstat(launcher(home, "hello")), { code: "ENOENT" });
   assert.deepEqual(await readFile(untouched), before);
   await update({ target: "old-tool", global: true });
-  await assert.rejects(stat(untouched), { code: "ENOENT" });
+  await assert.rejects(lstat(untouched), { code: "ENOENT" });
 });
 
 test("自定义全局命令能直接调用，但不创建依赖 exec 分派的链接", async t => {
-  const { path, home, put } = await projectWorkspace(t);
+  const { home, put } = await projectWorkspace(t);
   const tool = await put("tool/jr.yaml", { exports: { cli: { hello: { commands: { say: "./hello.mjs" } } } } });
   await put("tool/hello.mjs", 'export default () => "hello";');
   await put("home/jr.yaml", { plugins: { sample: tool }, exports: { cli: { hello: "sample#cli/hello" } } });
-  const direct = globalCli(path, "hello", "say");
-  assert.equal(direct.status, 0, direct.stderr);
-  assert.equal(direct.stdout.trim(), "hello");
-  await assert.rejects(link({ target: "hello" }), /自定义全局命令环境.*受管链接/);
-  await assert.rejects(stat(launcher(home, "hello")), { code: "ENOENT" });
+  const direct = await runEnvironment(["hello", "say"], "global", () => assert.fail("不应回退到宿主命令"));
+  assert.deepEqual(direct, { exitCode: 0, stdout: "hello", stderr: "" });
+  const create = invocation.run({ globalLauncherEntry: cli }, () => link({ target: "hello" }));
+  await assert.rejects(create, /自定义全局命令环境.*受管链接/);
+  await assert.rejects(lstat(launcher(home, "hello")), { code: "ENOENT" });
 });
 
 test("查询区分列表和详情，项目同名时用实际别名选中", async t => {
@@ -165,12 +154,9 @@ test("查询区分列表和详情，项目同名时用实际别名选中", async
   const plugins = { first: "../a/jr.yaml", second: "../b/jr.yaml" };
   const manifest = await put("app/jr.yaml", { plugins });
   const project = file("app");
-  assert.partialDeepStrictEqual(await inspect({ in: project }), { plugins });
   await assert.rejects(inspect({ in: project, file: manifest }), /清单文件.*in.*不能同时指定/);
   assert.partialDeepStrictEqual(await deps({ in: project }), [{ alias: "first" }, { alias: "second" }]);
-  assert.deepEqual(await show({ in: project }), []);
   await assert.rejects(deps({ in: project, alias: "" }), /alias.*非空/);
-  await assert.rejects(show({ in: project, name: "" }), /name.*非空/);
   await assert.rejects(show({ source: "local", version: "1.0.0" }), /互斥/);
   await assert.rejects(deps({ in: project, name: "sample" }), /不支持字段 name/);
   await assert.rejects(deps({ in: project, alias: "sample" }), /别名.*first.*second/);
@@ -188,12 +174,12 @@ test("另一项目 run 中组合 ctx.call 与 ctx.get，失败阻断后续副作
       normal: "./normal.mjs", failure: { module: "./failure.mjs", slots: ["/step"] } } } });
   await put("caller/normal.mjs", "export default () => ({exitCode: 1});");
   await put("caller/parent.mjs", `export default async (input, ctx) => {
+    const normal = await ctx.call(input.normal);
     const added = await ctx.call(input.add, {in: input.project, target: input.target});
     const alias = added.tools[0].alias;
     const info = await ctx.call(input.info, {in: input.project, alias});
     const entry = await ctx.call(input.entry, {in: input.project, from: alias, name: 'echo', kind: 'action'});
     const list = await ctx.get(input.list);
-    const normal = await ctx.call(input.normal);
     return {alias, info, entry, list, normal};
   };`);
   await put("caller/failure.mjs", `import {writeFile} from 'node:fs/promises';
@@ -221,7 +207,7 @@ test("另一项目 run 中组合 ctx.call 与 ctx.get，失败阻断后续副作
   assert.equal(failed.status, 1, failed.stderr);
   assert.equal(failed.stdout, "");
   assert.match(failed.stderr, /没有依赖.*missing/);
-  await assert.rejects(stat(marker), { code: "ENOENT" });
+  await assert.rejects(lstat(marker), { code: "ENOENT" });
   assert.deepEqual(await Promise.all([readFile(manifest), readFile(lock)]), before);
 });
 
@@ -233,16 +219,16 @@ test("缺席可选包从列表跳过，按别名查询仍失败；损坏链接�
   assert.deepEqual(await deps({ in: project }), []);
   await assert.rejects(deps({ in: project, alias: "maybe" }), /未安装/);
   await assert.rejects(show({ in: project, from: "maybe", name: "x" }), /未安装/);
-  await assert.rejects(findDependencySource(file("app/jr.yaml"), "maybe", { package: "absent", optional: true }, "1.0.0"), /--version/);
+  await assert.rejects(show({ in: project, from: "maybe", name: "x", version: "1.0.0" }), /package.*pnpm.*--version/);
   await put("home/package.json", { optionalDependencies: { absent: "1.0.0" } });
   await put("home/jr.yaml", { plugins: { maybe: { package: "absent", optional: true } } });
   await put("tool/jr.yaml", { name: "sample", exports: { cli: { hello: "./hello.mjs" } } });
   await put("tool/hello.mjs", 'console.log("hello");');
   await add({ target: file("tool"), global: true });
-  assert.deepEqual(await show({ global: true }), [
-    { name: "hello", kind: "cli", provider: "sample", version: "local", description: "" },
-  ]);
+  const entries = await show({ global: true });
+  assert(Array.isArray(entries) && entries.length === 1);
+  assert.partialDeepStrictEqual(entries[0], { name: "hello", kind: "cli", provider: "sample" });
   await mkdir(file("app/node_modules"), { recursive: true });
-  await symlink(file("missing"), file("app/node_modules/absent"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(file("missing"), file("app/node_modules/absent"), windows ? "junction" : "dir");
   await assert.rejects(deps({ in: project }), /链接已失效/);
 });

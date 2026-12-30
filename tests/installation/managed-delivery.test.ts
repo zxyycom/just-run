@@ -23,24 +23,23 @@ test("首装和升级保留现场与未知文件，移除退役文件并保持�
   await put(first, "retired", "old");
   await put(first, "replace", "old file");
   await put(first, "old-dir/entry", "old directory");
-  await put(first, "settings/site.json", "{\"port\":1234}");
+  await put(first, "settings/site.json", '{"port":1234}');
   await symlink("pkg", path.join(first, "project/link"));
   await installTree(first, target, identity, false);
-  const manifest = JSON.parse(await readFile(path.join(target, "manifest.json"), "utf8"));
-  assert.equal(manifest.files["settings/site.json"], undefined);
+  const site = path.join(target, "settings/site.json");
+  assert.equal(await readFile(site, "utf8"), '{"port":1234}');
+  await writeFile(site, '{"port":5678}');
   assert.equal(await readlink(path.join(target, "project/link")), "pkg");
   await put(target, "data/user", "important");
   await put(target, "project/custom", "mine");
   await symlink("data", path.join(target, "local-link"));
   await put(second, "project/pkg/index.js", "new");
-  await put(second, "new", "added");
   await put(second, "replace/entry", "new directory");
   await put(second, "old-dir", "new file");
   await symlink("pkg", path.join(second, "project/link"));
   await installTree(second, target, { ...identity, version: "2" }, true);
   assert.equal(await readFile(path.join(target, "project/link/index.js"), "utf8"), "new");
-  assert.equal(await readFile(path.join(target, "settings/site.json"), "utf8"), "{\"port\":1234}");
-  assert.equal(await readFile(path.join(target, "data/user"), "utf8"), "important");
+  assert.equal(await readFile(site, "utf8"), '{"port":5678}');
   assert.equal(await readFile(path.join(target, "project/custom"), "utf8"), "mine");
   assert.equal(await readlink(path.join(target, "local-link")), "data");
   assert.equal(await readFile(path.join(target, "local-link/user"), "utf8"), "important");
@@ -84,14 +83,15 @@ test("身份、受管改动和未知文件冲突均阻止升级，原版保持�
   const first = path.join(root, "first"), second = path.join(root, "second"), target = path.join(root, "app");
   await put(first, "entry", "old");
   await put(second, "entry", "new");
+  await installTree(first, target, identity, false);
+  await assert.rejects(installTree(second, target, { ...identity, name: "wrong" }, true), /身份/);
   // 也验证文件归属不会把原型上的同名属性当作清单记录。
   await put(second, "toString", "new managed");
-  await installTree(first, target, identity, false);
   await put(target, "toString", "private");
-  await assert.rejects(installTree(second, target, { ...identity, name: "wrong" }, true), /身份/);
   await assert.rejects(installTree(second, target, identity, true), /冲突: toString/);
   assert.equal(await readFile(path.join(target, "entry"), "utf8"), "old");
   assert.equal(await readFile(path.join(target, "toString"), "utf8"), "private");
+  await rm(path.join(second, "toString"));
   await put(target, "entry", "modified");
   await assert.rejects(installTree(second, target, identity, true), /已改变/);
   assert.equal(await readFile(path.join(target, "entry"), "utf8"), "modified");
@@ -102,6 +102,8 @@ test("拒绝非空首装、越界链接、现场内容和损坏清单", async ()
   await put(stage, "entry", "ok");
   await put(target, "mine", "keep");
   await assert.rejects(installTree(stage, target, identity, false), /必须为空/);
+  assert.equal(await readFile(path.join(target, "mine"), "utf8"), "keep");
+  await assert.rejects(lstat(path.join(target, "entry")), { code: "ENOENT" });
   await rm(target, { recursive: true });
   await symlink("../outside", path.join(stage, "escape"));
   await assert.rejects(installTree(stage, target, identity, false), /链接/);
@@ -110,23 +112,18 @@ test("拒绝非空首装、越界链接、现场内容和损坏清单", async ()
   await assert.rejects(installTree(stage, target, identity, false), /只允许/);
   await rm(path.join(stage, "settings"), { recursive: true });
   await installTree(stage, target, identity, false);
+  await put(stage, "entry", "new");
+  await put(target, "settings/site.json", '{"port":1234}');
   await put(stage, "settings/site.json", "{}");
   await assert.rejects(installTree(stage, target, identity, true), /现场设置/);
+  assert.equal(await readFile(path.join(target, "settings/site.json"), "utf8"), '{"port":1234}');
   await rm(path.join(stage, "settings"), { recursive: true });
   await put(target, "manifest.json", "{bad");
   await assert.rejects(installTree(stage, target, identity, true), /清单/);
   assert.equal(await readFile(path.join(target, "entry"), "utf8"), "ok");
 }));
 
-test("事务残留时拒绝再次切换并保留恢复材料", async () => fixture(async (root) => {
-  const stage = path.join(root, "stage"), target = path.join(root, "app");
-  await put(stage, "entry", "new");
-  await put(`${target}.jr-upgrade`, "previous/entry", "old");
-  await assert.rejects(installTree(stage, target, identity, false), /事务已存在/);
-  assert.equal(await readFile(path.join(`${target}.jr-upgrade`, "previous/entry"), "utf8"), "old");
-}));
-
-test("已移出旧目录后切换失败，回滚原目录；回滚也失败则留下旧版", async (t) => {
+test("已移出旧目录后切换失败，回滚原目录；回滚也失败则禁止接管旧版", async (t) => {
   for (const failRollback of [false, true]) await t.test(failRollback ? "保留恢复材料" : "恢复原路径", async (t) => fixture(async (root) => {
     const first = path.join(root, "first"), second = path.join(root, "second"), target = path.join(await realpath(root), "app");
     await put(first, "entry", "old");
@@ -154,6 +151,7 @@ test("已移出旧目录后切换失败，回滚原目录；回滚也失败则�
       syncBuiltinESMExports();
     }
     assert(reachedSwitch);
+    if (failRollback) await assert.rejects(installTree(second, target, identity, false), /事务已存在/);
     const restored = failRollback ? previous : target;
     assert.deepEqual(await verifyInstallation(restored), identity);
     assert.equal(await readFile(path.join(restored, "entry"), "utf8"), "old");
@@ -177,6 +175,8 @@ test("启动校验返回身份，拒绝受管文件及链接被修改，不要�
   await rm(path.join(target, "project/link"));
   await symlink("../data", path.join(target, "project/link"));
   await assert.rejects(verifyInstallation(target), /受管链接已改变/);
+  await rm(path.join(target, "project/link"));
+  await symlink("pkg", path.join(target, "project/link"));
   await rm(path.join(target, "manifest.json"));
   await assert.rejects(verifyInstallation(target), /清单/);
 }));

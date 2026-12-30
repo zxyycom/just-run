@@ -31,21 +31,13 @@ async function versions(t: TestContext) {
   // 换来源、版本、制品地址；两边都已无原件，只能复用第一版的内容。
   const second = await put("second.yaml", release("2.0.0", "./unavailable.mjs"));
   const install = () => manageDependencies("install", { target: second });
-  await install();
-  assert.deepEqual(await discover(), []);
   await manageDependencies("use", { target: second });
-  await manageDependencies("link", { target: "stamp" });
   const [active] = await discover();
   assert(active.kind === "cli");
+  assert.equal(active.version, "2.0.0");
   const original = join(dirname(pinned), entry);
   const blob = file("home/artifacts/sha256/" + sha256);
-  function linkedVersion() {
-    return execFileSync(windows ? process.env.ComSpec! : "./stamp", windows ? ["/d", "/c", "stamp.cmd"] : [], {
-      cwd: join(home, "bin"), windowsHide: true, encoding: "utf8", timeout: 10_000,
-      env: { PATH: [dirname(process.execPath), ...(windows ? [] : ["/usr/bin", "/bin"])].join(delimiter) },
-    }).trim();
-  }
-  return { app, pinned, second, original, target: active.entry, blob, install, linkedVersion };
+  return { home, app, pinned, second, original, target: active.entry, blob, install };
 }
 
 async function checkShared(original: string, target: string) {
@@ -55,15 +47,11 @@ async function checkShared(original: string, target: string) {
   assert.deepEqual([a.dev, a.ino], [b.dev, b.ino]);
 }
 
-test("跨来源版本共享只读硬链接，真实命令仍从所属版本读清单", async t => {
-  const { original, target, linkedVersion } = await versions(t);
+test("跨来源共享只读件；同轮拒绝等长坏件，修复后链接仍从所属版本读清单", async t => {
+  const { home, app, pinned, second, original, target, install } = await versions(t);
   await checkShared(original, target);
-  assert.equal(linkedVersion(), "2.0.0");
-  assert.equal((await discover())[0].version, "2.0.0");
-});
+  await manageDependencies("link", { target: "stamp" });
 
-test("同轮核验能识别等长坏件；另一项目仍可按原锁运行，重装后恢复共享", async t => {
-  const { app, pinned, second, original, target, install, linkedVersion } = await versions(t);
   const checks = new ArtifactChecks();
   const verify = () => materializeArtifact(target, { sha256, url: "./unavailable.mjs" }, second, false, checks);
   await verify();
@@ -71,20 +59,23 @@ test("同轮核验能识别等长坏件；另一项目仍可按原锁运行，�
   await writeFile(target, "x".repeat(code.length), { flag: "wx", mode: 0o400 });
   await assert.rejects(verify(), /摘要不符/);
   await assert.rejects(discover(), /摘要不符/);
-  assert.equal((await selectDependency(app, "old", "./first.yaml")).file, pinned);
+  assert.partialDeepStrictEqual(await selectDependency(app, "old", "./first.yaml"), { file: pinned, pin: { version: "1.0.0" } });
   assert.equal(await readFile(original, "utf8"), code);
-  assert.partialDeepStrictEqual(JSON.parse(await readFile(pinned, "utf8")), { version: "1.0.0" });
   await install();
-  assert.equal(linkedVersion(), "2.0.0");
   await checkShared(original, target);
+  const version = execFileSync(windows ? process.env.ComSpec! : "./stamp", windows ? ["/d", "/c", "stamp.cmd"] : [], {
+    cwd: join(home, "bin"), windowsHide: true, encoding: "utf8", timeout: 10_000,
+    env: { PATH: [dirname(process.execPath), ...(windows ? [] : ["/usr/bin", "/bin"])].join(delimiter) },
+  });
+  assert.equal(version.trim(), "2.0.0");
   await unlink(original);
   await manageDependencies("install", {}, app);
   assert.equal((await selectDependency(app, "old", "./first.yaml")).file, pinned);
   await checkShared(original, target);
 });
 
-test("内容仓同名坏件不能被信任，仍有正确副本时可离线修复", async t => {
-  const { app, blob, original, target, install, linkedVersion } = await versions(t);
+test("内容仓同名坏件只能从正确副本修复，同摘要也不能更换同版来源", async t => {
+  const { app, blob, second, original, target, install } = await versions(t);
   await unlink(blob);
   await writeFile(blob, "damaged", { flag: "wx", mode: 0o400 });
   await unlink(target);
@@ -93,11 +84,6 @@ test("内容仓同名坏件不能被信任，仍有正确副本时可离线修�
   await install();
   await checkShared(original, target);
   assert.equal(await readFile(target, "utf8"), code);
-  assert.equal(linkedVersion(), "2.0.0");
-});
-
-test("内容仓已有相同摘要也不能更换同版制品来源", async t => {
-  const { second } = await versions(t);
   await writeFile(second, JSON.stringify(release("2.0.0", "./changed.mjs")));
   await assert.rejects(manageDependencies("update", { target: "stamp" }), /同版.*摘要/);
 });

@@ -22,7 +22,9 @@
 
 [受管入口在加载项目前选版](../decisions/261230-select-trusted-jr-before-launch.md)。按成员的 pnpm 锁匹配受信安装，坏锁不回退。无锁且直接声明范围时选本机最高匹配的受信版本。纯 YAML 项目可用默认版或按次指定。准备、试用和核对真实入口见[受管宿主指南](../../../plugins/launcher/docs/managed.md)。
 
-[首装与选版试用](../investigations/261230-try-managed-jr.md)发现，运行固定版本与按项目选版需要不同的交付材料。Change `improve-jr-through-user-trials` 承接两条使用路径的复验。
+Change `improve-jr-through-user-trials` 的[三轮复验](../investigations/261230-try-managed-jr.md#首装和按项目选版的三轮复验)确认，固定版附件能说明如何取得受管部署，不能代替部署。末轮仅用随版资料的维护者经中性追问才说明向谁索取。
+
+已有部署组在两个无锁项目中调用同一入口，选版解释和计数符合预期。观察者另用项目副本复跑，确认实际加载了各项目声明的宿主版本。
 
 若用 pnpm 更新启动器，还需保证更新前后能找到同一份受信安装集合。见[两种升级布局的对照](../investigations/261230-try-managed-jr.md#用-pnpm-更新入口后还能找到已加入的宿主吗)。
 

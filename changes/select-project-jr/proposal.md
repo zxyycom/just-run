@@ -18,14 +18,14 @@
 
 ### Intended Change
 
-- 用 pnpm 在独立目录准备 JR 包，确认后才将安装加入自动选版范围，提供不随目标版本更名或改写的受管入口和只读解释。
-- 复用最近 JR 项目同目录的直接 `just-run` 依赖及其 pnpm 锁。按次选版、全局环境和工作目录可以独立指定；开发、临时用法只展开这些参数。
-- 向 [#22](../../docs/records/decisions/261230-switch-global-jr-by-affected-state.md) 提供已核验的安装身份、入口和同一套选择结果。永久改变全局默认、迁移旧链接、恢复与回退由 #22 负责。
+- 从最近 JR 项目取得直接 `just-run` 要求。由 [pnpm 插件](../../plugins/pnpm/README.md)公开区分缺失、无锁、有效锁和异常的只读事实，受管入口据此选版。
+- 用 pnpm 隔离准备受信安装。先解释候选加入前后的差异，确认后才纳入自动选版。按次可分别指定版本、Home 和工作目录，开发和临时用法只展开这些参数。
+- 按入口制备稳定的 `jr`、`global-jr` 和独立管理入口。向 `switch-global-jr-safely`（[#22](../../docs/records/decisions/261230-switch-global-jr-by-affected-state.md)）提供安装身份、入口和只读选择；永久切换、迁移、协调与回退由它负责。
 
 ### Resulting Impacts
 
-保留显式入口、独立短命令和共享服务原有的宿主来源。选完版本后，命令环境、操作对象和 `runtime` 检查仍由原调用链负责。
-不向 `jr.lock` 增加宿主字段。同步首装、按次调用、排障与旧入口识别说明。
+显式入口和共享服务保留原宿主来源。选中宿主仍负责命令查找、操作对象和 `runtime` 检查，不向 `jr.lock` 增加宿主字段。
+新建短命令显式选择跟随默认时才接入稳定全局入口；固定链接和发行直链保持原归属。同步首装、按次调用、排障和旧入口识别说明。
 
 ## Success Criteria
 
@@ -42,9 +42,11 @@
 - 只读解释与实际入口、版本和来源可独立核对。启动选版和解释均不联网、不调用 pnpm、不改声明、锁、安装或默认值；解释不执行项目代码。
 - 锁冲突、缺件、无匹配、歧义或校验失败均在交给项目之前非零退出，指出原因和恢复途径。坏项目中全局自检仍可用。
 - 一次调用只分派一次。显式入口不被改选，兼容调用成功，选中路径的 `runtime` 冲突在模块初始化前失败，未选冲突不阻断兼容路径。
+- 移开管理写入依赖仍能解释和分派；默认版或全局命令树损坏仍能从管理入口核查。与直调同一制品对照，说明进程、目录深度、可选安装数和共享锁大小带来的开销。
 
 ## Affected Owners
 
-- [Launcher](../../plugins/launcher/README.md)、[项目定位](../../plugins/manager/target.ts)和[宿主上下文](../../plugins/sources/release.ts)：选版与命令查找的交接、自检和兼容。
-- [普通包制备](../../scripts/prepare-node-project.ts)、[pnpm](../../plugins/pnpm/README.md) 和[安装与链接](../../plugins/install/docs/commands.md)：受信准备、入口归属与现有锁。
-- [实例启动](../../plugins/service/instances.ts)、[使用入口](../../docs/composition/tools.md)、[测试与复跑](../../docs/testing/entrypoints.md)：保持共享宿主边界，补齐使用与验收路径。
+- [pnpm](../../plugins/pnpm/README.md)与[项目定位](../../plugins/manager/target.ts)：直接依赖与锁的公开只读入口、最近项目和全局根排除。
+- [Launcher](../../plugins/launcher/README.md)、[宿主上下文](../../plugins/sources/release.ts)、[管理入口](../../plugins/manager/index.ts)和[安装与链接](../../plugins/install/docs/commands.md)：分派、自检、兼容及全局入口来源。
+- [普通包制备](../../scripts/prepare-node-project.ts)、[入口依赖](../../docs/architecture/dependencies.md)和[构建](../../docs/development/build.md)：分别核对受管入口与目标宿主的依赖和制品。
+- [实例启动](../../plugins/service/instances.ts)、[组合用法](../../docs/composition/tools.md)和[专项复跑](../../docs/testing/entrypoints.md)：保持共享宿主边界，补齐使用与验收路径。

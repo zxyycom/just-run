@@ -2,6 +2,13 @@
 
 程序拿到依赖别名后，可以从声明它的清单出发，找到提供方的 `jr.yaml`。在终端查各依赖的版本用 `global-jr deps --in .`，查某个依赖的入口用 [`global-jr deps <别名> --in .`](../manager/docs/query.md#读取查询结果)。
 
+## 只定位最近项目
+
+启动前从 `@just-run/sources/project` 导入 `findManifest`、`localManifest` 和 `home`，无需解析项目内容。
+`await findManifest(cwd)` 从指定目录（默认当前目录）向上找首个 `jr.yaml` 文件，返回绝对路径；只有 `package.json` 的目录不算 JR 项目。找不到时返回 `undefined`。
+
+找到文件后，用 `await localManifest(file, home())` 取得真实目录下的清单路径。若清单所在目录是全局根或其别名，结果为 `undefined`，到此停止，不再向上找。按次指定全局目录时，用该目录的绝对路径替代 `home()`。
+
 ## 从相对路径找到实际文件
 
 将 `@just-run/sources` 链接到[同版源码](../../docs/development/setup.md#单独消费源码入口)，按各包的锁准备依赖。这个包按子路径导入。

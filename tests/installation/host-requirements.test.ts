@@ -88,12 +88,16 @@ test("有声明才核对锁归属，写入目录配置只拦写入", async t => 
 
 test("拒绝损坏、重复或无法定版的直接要求", async t => {
   const { path, put } = await projectWorkspace(t);
-  for (const pkg of [
-    "{", { dependencies: [] }, { dependencies: { [name]: " " } }, { ...declaration, devDependencies: declaration.dependencies },
-    '{"dependencies":{"just-run":"1.x","just-run":"2.x"}}', { dependencies: { [name]: "file:./original.tgz" } },
-  ]) {
+  for (const [pkg, reason] of [
+    ["{", /package\.json/],
+    [{ dependencies: [] }, /package\.json.*dependencies/],
+    [{ dependencies: { [name]: " " } }, /package\.json.*非空/],
+    [{ ...declaration, devDependencies: declaration.dependencies }, /package\.json.*重复/],
+    ['{"dependencies":{"just-run":"1.x","just-run":"2.x"}}', /package\.json.*重复/],
+    [{ dependencies: { [name]: "file:./original.tgz" } }, /package\.json.*无锁/],
+  ] as const) {
     await put("package.json", pkg);
-    await assert.rejects(createRequirements()(path, name), /package\.json/);
+    await assert.rejects(createRequirements()(path, name), reason);
   }
 });
 
@@ -110,7 +114,8 @@ test("组、规格、版本、包和原件摘要逐项核对，不从其他条�
     [{ lockfileVersion: "6.0" }, /lockfileVersion/],
     [{ importers: { ".": { devDependencies: pinned.dependencies } } }, /依赖组/],
     [{ importers: { ".": { dependencies: { [name]: { specifier: "*", version: "0.2.0" } } } } }, /specifier/],
-    [{ importers: { ".": { dependencies: { [name]: { specifier, version: "0.3.0" } } } } }, /version/],
+    [{ importers: { ".": { dependencies: { [name]: { specifier, version: "0.3.0" } } } },
+      packages: { "just-run@0.3.0": { resolution: { integrity } } }, snapshots: { "just-run@0.3.0": {} } }, /version/],
     [{ packages: {} }, /packages/],
     [{ snapshots: {} }, /snapshots/],
     [{ packages: { "just-run@0.2.0": { resolution: { integrity: "invalid" } } } }, /integrity/],

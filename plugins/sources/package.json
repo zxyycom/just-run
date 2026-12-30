@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./project": "./project.ts",
     "./references": "./references.ts",
     "./packages": "./packages.ts",
     "./package-name": "./package-name.ts",

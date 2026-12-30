@@ -82,9 +82,8 @@ function exact(version: unknown): version is string {
   return typeof version === "string" && /^[0-9]/.test(version) && version.trim() === version && !!valid(version);
 }
 
-function resolution(data: Record<string, unknown>, lock: string, root: string, directory: string,
-  name: string, { group, specifier }: Declaration) {
-  const member = memberKey(root, directory);
+function directDependency(data: Record<string, unknown>, lock: string, member: string, name: string,
+  { group, specifier }: Declaration) {
   const at = lock + " importers[" + member + "]." + group + "." + name;
   const importer = object(data.importers) && Object.hasOwn(data.importers, member) ? data.importers[member] : undefined;
   if (!object(importer)) throw new Error(at + "：缺少当前工作区成员");
@@ -104,6 +103,12 @@ function resolution(data: Record<string, unknown>, lock: string, root: string, d
     : !exact(ref) || !satisfies(ref, specifier) || (exact(specifier) && specifier !== ref))) {
     throw new Error(at + "：version 解析不受支持或不满足声明");
   }
+  return { at, ref, local };
+}
+
+function resolution(data: Record<string, unknown>, lock: string, root: string, directory: string,
+  name: string, declared: Declaration) {
+  const { at, ref, local } = directDependency(data, lock, memberKey(root, directory), name, declared);
   const key = name + "@" + ref;
   const pkg = object(data.packages) ? data.packages[key] : undefined;
   if (!object(pkg) || !object(pkg.resolution)) throw new Error(at + "：缺少 packages 包条目或 resolution");
@@ -121,7 +126,7 @@ function resolution(data: Record<string, unknown>, lock: string, root: string, d
     throw new Error(at + "：packages 包名或精确版本不符");
   }
   if (local) {
-    const source = fileSource(directory, specifier, at);
+    const source = fileSource(directory, declared.specifier, at);
     if (typeof tarball !== "string" || fileSource(root, ref, at) !== source || fileSource(root, tarball, at) !== source) {
       throw new Error(at + "：file: 解析或 tarball 与成员声明指向不同压缩包");
     }

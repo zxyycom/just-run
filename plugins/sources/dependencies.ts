@@ -1,20 +1,12 @@
-import { stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { absent } from "@just-run/paths";
+import { resolve } from "node:path";
+import { findManifest } from "./project.ts";
 import { entryFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import type { Json } from "@just-run/contracts";
 import { dependencies } from "./references.ts";
 import { readRuntime } from "./release.ts";
 
-export async function findManifest(start = process.cwd()): Promise<string | undefined> {
-  for (let dir = resolve(start); ; dir = dirname(dir)) {
-    const file = join(dir, "jr.yaml");
-    const info = await stat(file).catch(absent);
-    if (info?.isFile()) return file;
-    if (dirname(dir) === dir) return;
-  }
-}
+export { findManifest };
 
 export async function requireManifest() {
   const file = await findManifest();

@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { cp, rename, stat, writeFile } from "node:fs/promises";
+import { cp, rename, stat } from "node:fs/promises";
 import { createServer } from "node:net";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative } from "node:path";
 import { test } from "node:test";
 import { object, type Json } from "../../plugins/contracts/model.ts";
-import { createRuntime } from "../../plugins/execution/runtime.ts";
+import { runAction } from "../../plugins/cli/target.ts";
 import { measureRuns, withWorkspace } from "../../plugins/extensions/development-probes/index.ts";
 import { runScenario } from "../../plugins/extensions/development-probes/process.ts";
-import { expand } from "../../plugins/dsl/request.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { buildAuthor } from "../../plugins/build/author.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
@@ -35,7 +34,9 @@ test("场景只带入指定参数和隔离环境，返回输出时工作区已�
   });
   const args = ["--input", "独立 参数"];
   const { stdout, stderr } = await runScenario(file, args);
-  const [cwd, received] = JSON.parse(stdout);
+  const output: unknown = JSON.parse(stdout);
+  assert(Array.isArray(output) && typeof output[0] === "string");
+  const [cwd, received] = output;
   assert.deepEqual(received, args);
   assert.match(stderr, /diagnostic/);
   await assert.rejects(stat(cwd), { code: "ENOENT" });
@@ -63,78 +64,68 @@ test("取消运行中的场景，清理工作区后再传递取消原因", { tim
   await assert.rejects(stat(directory), { code: "ENOENT" });
 });
 
-test("独立构建的 probes 交给另一个 JR 项目调用", async t => {
+test("安装作者目录需要构建运行时，构建失败不写入声明或锁", async t => {
   const { file, put } = await projectWorkspace(t);
-  const source = file("source");
-  await cp(resolve(import.meta.dirname, "../../plugins/extensions/development-probes"), source, { recursive: true });
-  await assert.rejects(manageDependencies("install", { target: source }), /需要带构建运行时/);
+  await put("source/jr.yaml", { name: "sample", version: "1.0.0" });
+  const target = file("source");
+  await assert.rejects(manageDependencies("install", { target }), /需要带构建运行时/);
   const failure = new Error("author build failed");
-  await assert.rejects(manageDependencies("use", { target: source }, { async buildAuthor() { throw failure; } }),
+  await assert.rejects(manageDependencies("use", { target }, { async buildAuthor() { throw failure; } }),
     { cause: failure, message: /内置构建或发布失败.*author build failed/ });
   await assert.rejects(stat(file("home/jr.yaml")), { code: "ENOENT" });
   await assert.rejects(stat(file("home/jr.lock")), { code: "ENOENT" });
+});
+
+test("移走源码后，另一个项目仍能调用安装的 probes", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const source = file("source");
+  await cp(new URL("../../plugins/extensions/development-probes", import.meta.url), source, { recursive: true });
   const installed = await manageDependencies("install", { target: source }, { buildAuthor });
   assert("manifests" in installed);
   await rename(source, file("offline"));
   const app = await put("app/jr.yaml", { plugins: { probes: installed.manifests[0] } });
   const { registry } = await loadActions(app);
 
-  async function call(action: string, input: Json, callback: (value: Json) => unknown) {
-    const bindings = new Map(registry);
-    bindings.set("probe", { version: "1", plugin: { default: callback } });
-    const request = expand({ run: { [action]: input } }, bindings);
-    const [row] = await createRuntime(bindings).run(request, crypto.randomUUID());
-    return row.result;
-  }
-
-  await t.test("measure 按位置传 index，失败后跳过后续位置", async () => {
-    const measure = (length: number, callback: (value: Json) => unknown) => {
-      const runs = Array.from({ length }, () => ({ $probe: {} }));
-      return call("$probes.measure", { runs }, callback);
-    };
+  await t.test("measure 按位置传 index，第二个目标失败后不调用第三项", async () => {
     const calls: Json[] = [];
-    const result = await measure(2, value => calls.push(value));
-    assert(object(result));
-    assert.equal(result.iterations, 2);
+    function fail(value: Json) {
+      calls.push(value);
+      throw new Error("probe failed");
+    }
+    registry.set("sample", { version: "1", plugin: { default: value => calls.push(value) } });
+    registry.set("fail", { version: "1", plugin: { default: fail } });
+    const measure = (runs: Json[]) => runAction("probes.measure", { runs }, registry);
+    assert.partialDeepStrictEqual(await measure([{ $sample: {} }, { $sample: {} }]), { iterations: 2 });
     assert.deepEqual(calls, [{ index: 0 }, { index: 1 }]);
-
-    const failed: Json[] = [];
-    await assert.rejects(measure(3, value => {
-      failed.push(value);
-      if (failed.length === 2) throw new Error("probe failed");
-      return null;
-    }), /probe failed/);
-    assert.deepEqual(failed, [{ index: 0 }, { index: 1 }]);
-    await assert.rejects(measure(0, () => 0), /runs/);
+    calls.length = 0;
+    await assert.rejects(measure([{ $sample: {} }, { $fail: {} }, { $sample: {} }]), /probe failed/);
+    assert.deepEqual(calls, [{ index: 0 }, { index: 1 }]);
+    await assert.rejects(measure([]), /runs/);
   });
 
-  await t.test("workspace 在成功和失败后都清理，保留使用方的目录", async () => {
+  await t.test("workspace 传入独立环境，成功和失败后都先回收再返回", async () => {
     const directories: string[] = [];
-    const run = () => call("$probes.workspace", { run: { $probe: {} } }, async value => {
+    async function inspect(value: Json) {
       assert(object(value) && typeof value.directory === "string" && object(value.env));
       const { directory, env } = value;
-      assert(typeof env.HOME === "string" && typeof env.TMPDIR === "string" && typeof env.JR_HOME === "string");
       directories.push(directory);
-      assert((await stat(directory)).isDirectory());
-      assert.equal(dirname(env.HOME), directory);
-      assert.equal(dirname(env.TMPDIR), directory);
-      assert.equal(dirname(env.JR_HOME), directory);
-      assert.equal(env.USERPROFILE, env.HOME);
-      assert.equal(env.TEMP, env.TMPDIR);
-      assert.equal(env.TMP, env.TMPDIR);
-      await assert.rejects(stat(env.JR_HOME), { code: "ENOENT" });
-      await writeFile(join(env.HOME, "file"), "home");
-      await writeFile(join(env.TMPDIR, "file"), "temp");
+      const { HOME, TMPDIR, JR_HOME } = env;
+      assert(typeof HOME === "string" && typeof TMPDIR === "string" && typeof JR_HOME === "string");
+      assert.deepEqual(env, { HOME, USERPROFILE: HOME, TMPDIR, TEMP: TMPDIR, TMP: TMPDIR, JR_HOME });
+      for (const path of [HOME, TMPDIR, JR_HOME]) assert.equal(dirname(path), directory);
+      assert((await stat(HOME)).isDirectory() && (await stat(TMPDIR)).isDirectory());
+      await assert.rejects(stat(JR_HOME), { code: "ENOENT" });
       if (directories.length === 2) throw new Error("workspace failed");
-      return { ok: true };
-    });
-
-    assert.deepEqual(await run(), { ok: true });
+      return "ready";
+    }
+    registry.set("inspect", { version: "1", plugin: { default: inspect } });
+    const run = () => runAction("probes.workspace", { run: { $inspect: {} } }, registry);
+    assert.equal(await run(), "ready");
     await assert.rejects(stat(directories[0]), { code: "ENOENT" });
     await assert.rejects(run(), /workspace failed/);
+    assert.equal(directories.length, 2);
     assert.notEqual(directories[0], directories[1]);
     await assert.rejects(stat(directories[1]), { code: "ENOENT" });
-    assert((await stat(app)).isFile());
   });
 });
 
@@ -157,13 +148,14 @@ test("相对临时路径也交付绝对路径，清理不使用回调可改写�
   const { path, put } = await projectWorkspace(t);
   const marker = await put("keep", "consumer");
   const base = relative(process.cwd(), path);
-  const key = process.platform === "win32" ? "TEMP" : "TMPDIR";
-  const previous = process.env[key];
-  t.after(() => {
-    if (previous === undefined) delete process.env[key];
-    else process.env[key] = previous;
-  });
-  process.env[key] = base;
+  for (const key of ["TMPDIR", "TEMP"]) {
+    const previous = process.env[key];
+    process.env[key] = base;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
   let created = "";
   await withWorkspace(async workspace => {
     created = workspace.directory;

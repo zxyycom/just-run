@@ -28,7 +28,12 @@ export async function sourceConsumer(t: TestContext) {
     assert(object(pkg) && pkg.name === name, manifest);
     const target = file("packages/" + copies.size);
     copies.set(source, target);
-    await cp(source, target, { recursive: true, filter: item => basename(item) !== "node_modules" });
+    // 只运行 Node，不准备类型声明和源码映射。
+    await cp(source, target, {
+      recursive: true,
+      filter: item => basename(item) !== "node_modules"
+        && !/(?:\.d\.[cm]?ts|\.[cm]?[jt]s\.map)$/.test(item),
+    });
     const deps: unknown = pkg.dependencies ?? {};
     assert(object(deps));
     const connect = async (id: string) => {

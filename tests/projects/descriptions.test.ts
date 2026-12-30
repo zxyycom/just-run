@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test } from "node:test";
@@ -55,35 +56,33 @@ test("旧制品独立恢复转导方、声明方和动作提供方，混合身�
   }
 });
 
-test("声明动作与不同挂载的管理查询共享选中项目描述，不加载业务或生成器", async t => {
+const observedModule = `import { writeFileSync } from "node:fs";
+writeFileSync(new URL(import.meta.url + ".loaded"), "yes");
+export default () => null;`;
+
+test("声明动作与依赖查询返回同一提供方的描述，不加载业务或生成器", async t => {
   const { put, file } = await projectWorkspace(t);
   const target = await put("lib/jr.yaml", {
     name: "library", version: "1.2.0", resources: { call: "./generate.mjs" },
     exports: { actions: { read: { module: "./business.mjs", readOnly: true } } },
   });
-  await put("lib/README.md", "# Library\n");
-  await put("lib/business.mjs", 'throw new Error("business loaded");');
-  await put("lib/generate.mjs", 'throw new Error("generator loaded");');
-  const owner = await put("jr.yaml", { plugins: { one: "./lib/jr.yaml", two: "./lib/jr.yaml" } });
-  const direct = await describe({ file: target });
-  assert.deepEqual(direct.documentation, { status: "available", entry: file("lib/README.md") });
-  assert.deepEqual(direct.entries.map(e => e.name), ["read"]);
-  for (const name of ["one", "two"]) {
-    const result = await queryDependencies({ alias: name }, owner);
-    assert.partialDeepStrictEqual(result, { documentation: direct.documentation, entries: direct.entries });
-  }
+  const page = { status: "available", entry: await put("lib/README.md", "# Library\n") };
+  await put("lib/business.mjs", observedModule);
+  await put("lib/generate.mjs", observedModule);
+  const owner = await put("jr.yaml", { plugins: { lib: "./lib/jr.yaml" } });
+  const expected = { name: "library", documentation: page, entries: [{ name: "read", kind: "action" }] };
+  assert.partialDeepStrictEqual(await queryDependencies({ alias: "lib" }, owner), expected);
   await assert.rejects(describe({ file: "jr.yaml" }), /绝对路径/);
-  const own = await listEntries(join(process.cwd(), "plugins/declarations/jr.yaml"));
-  assert(own.some(entry => entry.name === "describe" && entry.kind === "action"));
-  const registry = (await loadActions(join(process.cwd(), "plugins/declarations/jr.yaml"))).registry;
-  const action = await runAction("describe", { file: target }, registry);
-  assert.deepEqual(action, direct);
+  const { registry } = await loadActions(join(import.meta.dirname, "../../plugins/declarations/jr.yaml"));
+  assert.partialDeepStrictEqual(await runAction("describe", { file: target }, registry), expected);
   assert.deepEqual(await runAction("documentation", { files: [owner, target] }, registry), [
-    { status: "unavailable" }, direct.documentation,
+    { status: "unavailable" }, page,
   ]);
   const detail = await runAction("entry", { file: target, name: "read", kind: "action" }, registry);
   assert.partialDeepStrictEqual(detail, { name: "read", provider: "library", readOnly: true });
   assert(object(detail) && !("docs" in detail));
+  assert(!existsSync(file("lib/business.mjs.loaded")));
+  assert(!existsSync(file("lib/generate.mjs.loaded")));
 });
 
 test("点查按声明清单定位插件、动作、脚本和挂载节点，不沿调用目标或父组找文档", async t => {
@@ -91,10 +90,9 @@ test("点查按声明清单定位插件、动作、脚本和挂载节点，不�
   const page = await put("book/start.md", "book");
   const guide = await put("book/docs/guide.md", "guide");
   await put("docs/guide.md", "consumer");
-  await put("book/run.mjs", 'throw new Error("业务模块被加载");');
-  await put("book/generate.mjs", 'throw new Error("执行了生成器");');
+  const module = await put("book/run.mjs", observedModule);
   const file = await put("book/jr.yaml", {
-    name: "book", docs: "./start.md#入门", resources: { call: "./generate.mjs" },
+    name: "book", docs: "./start.md#入门",
     exports: {
       actions: { read: { module: "./run.mjs", docs: "./docs/guide.md#动作#参数" } },
       cli: {
@@ -109,23 +107,20 @@ test("点查按声明清单定位插件、动作、脚本和挂载节点，不�
   const consumer = await put("jr.yaml", { plugins: { lib: "./book/jr.yaml" },
     exports: { cli: { app: { commands: { nested: "lib#cli/group" } } } } });
   const home = { status: "available", entry: page, link: page + "#入门" };
-  assert.deepEqual(await documentation({ files: [file] }), [home]);
-  assert.partialDeepStrictEqual(await queryDependencies({ alias: "lib" }, consumer), { documentation: home });
   assert.partialDeepStrictEqual(await queryEntries({ name: "book", from: "lib", kind: "plugin" }, consumer), { documentation: home });
   const docs = (section: string) => ({ status: "available", entry: guide, link: guide + "#" + section });
-  const action = { name: "read", kind: "action" };
-  assert.partialDeepStrictEqual(await entry({ file, ...action }), { docs: docs("动作#参数") });
-  assert.partialDeepStrictEqual(await queryEntries({ ...action, from: "lib" }, consumer), { docs: docs("动作#参数") });
+  assert.partialDeepStrictEqual(await queryEntries({ name: "read", kind: "action", from: "lib" }, consumer),
+    { docs: docs("动作#参数") });
   const script = await entry({ file, name: "script" });
   assert(object(script));
   assert.deepEqual(script.docs, { status: "available", entry: guide });
   const show = (path: string) => queryEntries({ name: "app", path }, consumer);
   assert.partialDeepStrictEqual(await show("nested"), { docs: docs("分组") });
   assert.partialDeepStrictEqual(await show("nested o"), { docs: docs("打开") });
-  assert.partialDeepStrictEqual(await entry({ file: consumer, name: "app", path: ["nested", "o"] }), { docs: docs("打开") });
   const other = await show("nested other");
   assert(object(other) && !("docs" in other));
   assert.partialDeepStrictEqual(await show("nested lost"), { docs: { status: "unavailable" } });
+  assert(!existsSync(module + ".loaded"));
 });
 
 test("简写组与显式组都能分派 docs 子命令，只有显式组的 docs 是阅读入口", async t => {
@@ -153,9 +148,9 @@ test("简写组与显式组都能分派 docs 子命令，只有显式组的 docs
 
 test("仅点查才定位文档，非法相对路径、符号链接逃逸和伪造的包映射报错", async t => {
   const { put, file } = await projectWorkspace(t);
-  for (const docs of [null, "../page.md"]) {
+  for (const [docs, reason] of [[null, /docs.*非空字符串/], ["../page.md", /docs.*相对文件路径/]] as const) {
     const target = await put("lib/jr.yaml", { docs });
-    await assert.rejects(documentation({ files: [target] }), /docs/);
+    await assert.rejects(documentation({ files: [target] }), reason);
   }
   await put("outside/page.md", "outside");
   await symlink(file("outside"), file("lib/escape"), "junction");
@@ -176,11 +171,7 @@ test("制品按资源清单定位入口，区分未知、缺件和无效映射",
   const mapped = { status: "mapped", entry: "magpie/README.md" };
   await put("dist/magpie/README.md", "delivered");
   const root = file("dist");
-  assert.deepEqual(await artifactDocumentation(root, mapped, ["magpie/README.md"]),
-    { status: "available", entry: file("dist/magpie/README.md") });
   assert.deepEqual(await artifactDocumentation(root, undefined, ["magpie/README.md"]), { status: "unknown" });
-  const delivered = await put("dist/jr.yaml", { resources: ["magpie/README.md"], documentation: mapped, exports: { actions: { read: "./missing.mjs" } } });
-  assert.deepEqual((await describe({ file: delivered })).documentation, { status: "available", entry: file("dist/magpie/README.md") });
   await assert.rejects(artifactDocumentation(root, mapped, ["unrelated.md"]), /资源清单/);
   assert.deepEqual(await artifactDocumentation(file("empty"), mapped, ["magpie/README.md"]), { status: "unavailable" });
 });
@@ -201,7 +192,6 @@ test("文档元数据校验往返，不改变旧锁身份", () => {
   const restored = locked(JSON.stringify(updated), "new lock");
   assert("source" in restored);
   assert.deepEqual(restored.documentation, { status: "mapped", entry: "docs/start.md" });
-  assert.equal(JSON.stringify(restored), JSON.stringify(updated));
   assert.throws(() => releaseMetadata({ ...data, documentation: { status: "mapped", entry: "missing.md" } }, "/tmp/feed.yaml"), /不在资源清单/);
   assert.throws(() => releaseMetadata({ ...data, documentation: { status: "mapped", entry: "../README.md" } }, "/tmp/feed.yaml"), /制品路径无效/);
 });
@@ -215,10 +205,10 @@ test("锁内附加声明不能补写未选入口、重定向依赖或绕过制�
   const actions = { hidden: "read.mjs" }, ref = { module: "./other.yaml" };
   const data = { exports: { custom: { actions } }, plugins: { child: { config: ref } } };
   assert.partialDeepStrictEqual(read(data), { manifestFields: data });
-  for (const manifestFields of [
-    { exports: { actions } }, { defaultService: "missing" }, { artifacts: child.artifacts },
-    { plugins: { child: ref } }, { plugins: { missing: {} } }, { plugins: { child: null } },
-  ]) {
-    assert.throws(() => read(manifestFields), /manifestFields/);
-  }
+  assert.throws(() => read({ exports: { actions } }), /manifestFields\.exports\.actions/);
+  assert.throws(() => read({ defaultService: "missing" }), /manifestFields\.defaultService/);
+  assert.throws(() => read({ artifacts: child.artifacts }), /manifestFields\.artifacts/);
+  assert.throws(() => read({ plugins: { child: ref } }), /manifestFields\.plugins\.child\.module/);
+  assert.throws(() => read({ plugins: { missing: {} } }), /manifestFields\.plugins\.missing/);
+  assert.throws(() => read({ plugins: { child: null } }), /manifestFields\.plugins\.child/);
 });

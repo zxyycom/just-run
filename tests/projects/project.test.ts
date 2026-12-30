@@ -1,176 +1,150 @@
-import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { promisify } from "node:util";
+import { inspectManifest, readActions, readAll } from "../../plugins/declarations/manifest.ts";
 import { executeBatch } from "../../plugins/execution/index.ts";
-import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { run } from "../../plugins/local/index.ts";
 import { loadActions, prepareLocalRequest, runComposition } from "../../plugins/local/requests.ts";
 import { queryDependencies, queryEntries } from "../../plugins/manager/discovery.ts";
 import { invokeDependency } from "../../plugins/manager/dispatch.ts";
-import { inspectManifest, readAll } from "../../plugins/declarations/manifest.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
+import { sourceLauncher } from "../support/launcher.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-async function cli(invoked: "jr" | "global-jr", dir: string, ...args: string[]): Promise<unknown> {
+async function cli(invoked: "jr" | "global-jr", cwd: string, ...args: string[]): Promise<unknown> {
   const home = process.env.JR_HOME;
   assert(home);
-  const { stdout } = await promisify(execFile)(process.execPath, [sourceLauncher, ...args], {
-    cwd: dir, timeout: 15_000, windowsHide: true, env: {
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [sourceLauncher, ...args], {
+    cwd, timeout: 15_000, windowsHide: true, env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: invoked, JR_HOME: home, HOME: home, USERPROFILE: home,
     },
   });
+  assert.equal(stderr, "");
   return JSON.parse(stdout);
 }
 
-async function authorProject(t: TestContext) {
+test("从子目录选择最近项目；检查声明不导入模块，受信预览与运行使用同一动作", async t => {
   const { file, put } = await projectWorkspace(t);
-  const author = await put("author/jr.yaml", `name: stamp
-version: 1.0.0
-description: 标记输入
-plugins:
-  trace: {module: ./impl.mjs#trace, slots: [/before, /inside, /after]}
-  buildOnly: {module: ./impl.mjs, dev: true}
-commands: {audit: ./audit.yaml}
-exports:
-  actions:
-    mark: {module: ./impl.mjs, example: 'run: {$mark: hello}'}
-    outer: ./outer.yaml
-    inner: ./inner.yaml
-`);
-  await put("author/audit.yaml", "run: {$buildOnly: audit}");
-  await put("author/impl.mjs", `import { writeFileSync } from "node:fs";
-writeFileSync(new URL("./loaded", import.meta.url), "");
-export default value => ({v: 1, value});
-const ready = Promise.withResolvers();
-let count = 0;
-export async function trace({before, inside, after}, ctx) {
-  const first = await ctx.get(before);
-  if (++count === 2) ready.resolve();
-  await ready.promise;
-  return [first, await ctx.call(inside), await ctx.get(after)];
-}`);
-  await put("author/inner.yaml", "run: {$input: {}}");
-  await put("author/outer.yaml", "run: {$trace: {before: {$input: {}}, inside: {$inner: middle}, after: {$input: {}}}}");
-  const consumer = await put("app/jr.yaml", "plugins: {marker: ../author/jr.yaml}");
-  return { file, put, author, consumer };
-}
-
-test("从子目录选择最近项目；查看声明不导入模块，受信预览与运行使用同一动作", async (t) => {
-  const { file, put } = await authorProject(t);
-  const cwd = file("app/sub");
   await put("jr.yaml", "plugins: {wrong: ./missing.mjs}");
-  await put("app/sub/request.yaml", "run: {$marker.mark: hello}");
-
-  // 只读检查可以在安装依赖、编写模块之前使用；引用和动作即使同名也有不同含义。
-  const pending = await put("source/jr.yaml", `name: inspect-me
-plugins: {book: {release: notebook}, pack: {module: ./missing.mjs, dev: true}}
-commands: {build: ./build.yaml}
-defs:
-  count: {commands: {"count <text>": $count}}
-exports:
-  cli: {notes: $/defs/count}
-  actions: {count: ../author/impl.mjs}
-`);
-  assert.deepEqual(await cli("global-jr", cwd, "inspect"), { plugins: { marker: "../author/jr.yaml" } });
-  assert.deepEqual(await inspectManifest(pending), {
-    name: "inspect-me", plugins: { book: { release: "notebook" }, pack: { module: "./missing.mjs", dev: true } },
-    commands: { build: "./build.yaml" },
-    exports: { cli: { notes: { commands: { "count <text>": "$count" } } }, actions: { count: "../author/impl.mjs" } },
+  const app = await put("app/jr.yaml", "plugins: {marker: ../author/jr.yaml, pending: {release: book}}");
+  const target = await put("app/sub/request.yaml", "run: {$marker.mark: hello}");
+  await put("author/jr.yaml", {
+    name: "stamp", description: "标记输入", exports: { actions: { mark: "./impl.mjs" } },
   });
-  assert(!existsSync(file("author/loaded")), "检查声明不能导入目标模块");
-
-  const mark = await cli("global-jr", cwd, "show", "--in", "..", "--from", "marker", "mark");
-  assert.partialDeepStrictEqual(mark, {
-    name: "marker.mark", provider: "stamp", version: "1.0.0", description: "", example: "run: {$mark: hello}",
+  await put("author/impl.mjs", `import { writeFileSync } from "node:fs";
+    writeFileSync(new URL("loaded", import.meta.url), "");
+    export default value => ({value});`);
+  const cwd = file("app/sub");
+  assert.deepEqual(await cli("global-jr", cwd, "inspect"), {
+    plugins: { marker: "../author/jr.yaml", pending: { release: "book" } },
   });
-  const loaded = file("author/loaded");
-  assert(!existsSync(loaded), "发现不应加载模块");
+  assert.partialDeepStrictEqual(await queryEntries({ from: "marker", name: "mark" }, app),
+    { name: "marker.mark", provider: "stamp", description: "" });
+  assert(!existsSync(file("author/loaded")));
   const preview = await cli("global-jr", cwd, "preview", "request.yaml");
   assert(Array.isArray(preview) && preview.length === 1);
   assert.partialDeepStrictEqual(preview[0], { action: "marker.mark", input: "hello" });
-  assert(existsSync(loaded), "受信预览应加载模块");
-  assert.deepEqual(await cli("global-jr", cwd, "run", "request.yaml"), [{ id: "default", result: { v: 1, value: "hello" } }]);
+  assert(existsSync(file("author/loaded")));
+  const result = await run({ in: file("app"), target });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [{ id: "default", result: { value: "hello" } }]);
 });
 
-test("编辑器能直接使用笔记工具，书目项目只能经编辑器调用显式挂载的命令", async t => {
+test("省略或清空导出不转导依赖；显式挂载只公开新名字，仍在原声明处执行", async t => {
   const { put, file } = await projectWorkspace(t);
   await put("notebook/jr.yaml", { exports: {
-    actions: { count: "./text.mjs" }, cli: { notes: { commands: { "count <text>": "$count" } } },
+    actions: { count: { module: "./text.mjs", examples: [{ text: "abc" }] } },
+    cli: { "notes <text>": { call: "$count", examples: [{ text: "hello" }] } },
   } });
   await put("notebook/text.mjs", "export default ({text}) => text.trim().length;");
   await put("wrong.mjs", "export default () => 99;");
   const plugins = { book: "../notebook/jr.yaml", count: "../wrong.mjs" };
-  const catalog = await put("catalog/jr.yaml", { plugins: { editor: "../editor/jr.yaml", count: "../wrong.mjs" } });
+  const consumer = { editor: "../editor/jr.yaml", count: "../wrong.mjs" };
+  const catalog = await put("catalog/jr.yaml", { plugins: consumer });
   const caller = await readAll(catalog);
   const text = "  Notes  ";
-  const run = (dir: string, alias: string, name: string) =>
-    invokeDependency(alias, name, ["count", text], { in: file(dir) });
+  const invoke = (name: string) => invokeDependency("editor", name, [text], { in: file("catalog") });
   const counted = { exitCode: 0, stdout: "5\n", stderr: "" };
-  const lookup = (name: string) => queryEntries({ from: "editor", name, kind: "cli" }, catalog);
-  for (const exports of [undefined, {}, { cli: { length: "book#cli/notes" } }]) {
-    const editor = await put("editor/jr.yaml", { plugins, exports });
-    const request = await prepareLocalRequest(await readAll(editor), { run: { "$book.count": { text } } });
-    assert.deepEqual(await executeBatch(request), [{ id: "default", result: 5 }]);
-    assert.deepEqual(await run("editor", "book", "notes"), counted);
-    assert.partialDeepStrictEqual(await queryEntries({ from: "book", name: "count" }, editor),
-      { name: "book.count", kind: "action" });
-    assert.partialDeepStrictEqual(await queryEntries({ from: "book", name: "notes", launcher: "jr" }, editor),
-      { name: "notes", invocation: "jr notes", directory: file("notebook") });
+  const editor = await put("editor/jr.yaml", { plugins });
+  assert.deepEqual(await invokeDependency("book", "notes", [text], { in: file("editor") }), counted);
+  assert.partialDeepStrictEqual(await queryEntries({ from: "book", name: "count" }, editor),
+    { name: "book.count", example: { text: "abc" }, examples: [{ text: "abc" }] });
+  const provider = await queryDependencies({ alias: "editor" }, catalog);
+  assert(provider && "entries" in provider);
+  assert.deepEqual(provider.entries, []);
+  await assert.rejects(queryEntries({ from: "editor", name: "book.count", kind: "action" }, catalog),
+    /未公开动作.*book\.count/);
+  await assert.rejects(queryEntries({ from: "editor", name: "book.notes", kind: "cli" }, catalog),
+    /找不到公开入口.*book\.notes/);
+  await assert.rejects(prepareLocalRequest(caller, { run: { "$editor.book.count": { text } } }),
+    /editor\.book\.count.*未绑定实例/);
 
-    const mounted = exports && "cli" in exports;
-    const entries = mounted ? [{ name: "length", kind: "cli", provider: "editor", version: "local", description: "" }] : [];
-    assert.deepEqual(await queryEntries({}, editor), entries);
-    const provider = await queryDependencies({ alias: "editor" }, catalog);
-    assert(provider && "entries" in provider);
-    assert.deepEqual(provider.entries, entries);
-    await assert.rejects(queryEntries({ name: "book.count" }, editor), /找不到公开入口.*book\.count/);
-    await assert.rejects(queryEntries({ from: "editor", name: "book.count", kind: "action" }, catalog),
-      /未公开动作.*book\.count/);
-    await assert.rejects(lookup("book.notes"), /找不到公开入口.*book\.notes/);
-    await assert.rejects(run("catalog", "editor", "book.notes"), /找不到公开命令.*book\.notes/);
-    await assert.rejects(prepareLocalRequest(caller, { run: { "$editor.book.count": { text } } }),
-      /editor\.book\.count.*未绑定实例/);
-    if (mounted) {
-      assert.partialDeepStrictEqual(await lookup("length"), { name: "length", declaration: { provider: "notebook", name: "notes" } });
-      assert.deepEqual(await run("catalog", "editor", "length"), counted);
-    } else {
-      await assert.rejects(lookup("length"), /找不到公开入口.*length/);
-      await assert.rejects(run("catalog", "editor", "length"), /找不到公开命令.*length/);
-    }
+  for (const empty of [false, true]) {
+    if (empty) await put("editor/jr.yaml", { plugins, exports: {} });
+    const state = empty ? "空导出" : "省略导出";
+    const request = await prepareLocalRequest(await readActions(editor), { run: { "$book.count": { text } } });
+    assert.deepEqual(await executeBatch(request), [{ id: "default", result: 5 }], state);
+    assert.deepEqual(await queryEntries({}, editor), [], state);
+    await assert.rejects(prepareLocalRequest(caller, { run: { "$editor.count": { text } } }),
+      /editor\.count.*未绑定实例/, state);
+    await assert.rejects(invoke("book.notes"), /找不到公开命令.*book\.notes/, state);
   }
+
+  await put("editor/jr.yaml", { plugins, exports: { cli: { length: "book#cli/notes" } } });
+  const entries = await queryEntries({}, editor);
+  assert(Array.isArray(entries) && entries.length === 1);
+  assert.partialDeepStrictEqual(entries[0], { name: "length", kind: "cli", provider: "editor" });
+  assert.deepEqual(await invoke("length"), counted);
+  await assert.rejects(invoke("book.notes"), /找不到公开命令.*book\.notes/);
+  await put("catalog/jr.yaml", { plugins: consumer, exports: { cli: { browse: "editor#cli/length" } } });
+  assert.partialDeepStrictEqual(await queryEntries({ name: "browse" }, catalog), {
+    name: "browse", declaration: { provider: "notebook", name: "notes" },
+    example: { text: "hello" }, examples: [{ text: "hello" }],
+  });
 });
 
-test("开发标记不改变本项目的调用或跨项目的显式导出", async (t) => {
-  const { file, author, consumer } = await authorProject(t);
-  const { registry } = await loadActions(consumer);
-  assert(!registry.has("marker.trace") && !registry.has("marker.buildOnly"));
-  assert((await loadActions(author)).registry.has("buildOnly"));
-  assert.deepEqual(await cli("global-jr", file("author"), "run", "buildOnly", "audit"),
-    [{ id: "default", result: { v: 1, value: "audit" } }]);
-  assert.deepEqual(await cli("jr", file("author"), "audit"), { v: 1, value: "audit" });
-});
-
-test("省略导出时开发绑定只在本地可用，旧分组和非布尔标记必须显式纠正", async t => {
-  const { put } = await projectWorkspace(t);
-  const owner = await put("owner/jr.yaml", { plugins: { review: { module: "./review.mjs", dev: true } } });
-  const consumer = await put("app/jr.yaml", { plugins: { docs: "../owner/jr.yaml" } });
-  await put("owner/review.mjs", "export default () => 'reviewed';");
-  assert((await loadActions(owner)).registry.has("review"));
-  assert.deepEqual(await listEntries(owner), []);
-  assert(!(await loadActions(consumer)).registry.has("docs.review"));
+test("开发绑定可供作者命令和公开组合使用，不直接公开；旧分组与非布尔标记拒绝", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const owner = await put("owner/jr.yaml", {
+    plugins: { review: { module: "./review.mjs", dev: true } },
+    commands: { audit: "./check.yaml" }, exports: { actions: { check: "./check.yaml" } },
+  });
+  await put("owner/check.yaml", "run: {$review: audit}");
+  await put("owner/review.mjs", "export default value => 'reviewed:' + value;");
+  const app = await put("app/jr.yaml", { plugins: { docs: "../owner/jr.yaml" } });
+  assert.equal(await cli("jr", file("owner"), "audit"), "reviewed:audit");
+  const caller = await readAll(app);
+  assert.deepEqual(await executeBatch(await prepareLocalRequest(caller, { run: { "$docs.check": null } })),
+    [{ id: "default", result: "reviewed:audit" }]);
+  await assert.rejects(prepareLocalRequest(caller, { run: { "$docs.review": null } }), /docs\.review.*未绑定实例/);
   await put("owner/jr.yaml", { plugins: { review: { module: "./review.mjs", dev: "false" } } });
   await assert.rejects(inspectManifest(owner), /plugins\.review\.dev/);
   await put("owner/jr.yaml", { devPlugins: { review: "./review.mjs" } });
   await assert.rejects(inspectManifest(owner), /devPlugins.*plugins.*dev: true.*exports/);
 });
 
-test("并发组合嵌套调用后仍取回各自的 $input，不向外泄露临时绑定", async (t) => {
-  const { put, consumer } = await authorProject(t);
-  const { registry } = await loadActions(consumer);
-  const pair = await put("app/pair.yaml", `tasks:
-  - {id: a, run: {$marker.outer: left}}
-  - {id: b, run: {$marker.outer: right}}`);
+test("并发组合嵌套调用后仍取回各自的 $input，不向外泄露临时绑定", async t => {
+  const { put } = await projectWorkspace(t);
+  const owner = await put("jr.yaml", {
+    plugins: { trace: { module: "./trace.mjs", slots: ["/before", "/inside", "/after"] } },
+    exports: { actions: { outer: "./outer.yaml", inner: "./inner.yaml" } },
+  });
+  await put("trace.mjs", `const ready = Promise.withResolvers();
+    let count = 0;
+    export default async function trace({before, inside, after}, ctx) {
+      const first = await ctx.get(before);
+      if (++count === 2) ready.resolve();
+      await ready.promise;
+      return [first, await ctx.call(inside), await ctx.get(after)];
+    }`);
+  await put("inner.yaml", "run: {$input: {}}");
+  await put("outer.yaml", "run: {$trace: {before: {$input: {}}, inside: {$inner: middle}, after: {$input: {}}}}");
+  const { registry } = await loadActions(owner);
+  const pair = await put("pair.yaml", { tasks: [
+    { id: "a", run: { $outer: "left" } }, { id: "b", run: { $outer: "right" } },
+  ] });
   assert.deepEqual(await runComposition(pair, null, registry), [
     { id: "a", result: ["left", "middle", "left"] },
     { id: "b", result: ["right", "middle", "right"] },
@@ -178,63 +152,16 @@ test("并发组合嵌套调用后仍取回各自的 $input，不向外泄露临�
   assert(!registry.has("input"));
 });
 
-test("按别名查动作、逐层挂载命令时，结构化示例仍是业务输入", async (t) => {
-  const { put } = await projectWorkspace(t);
-  const command = { args: ["a.md", "--probe", "1"] };
-  const action = { source: { file: "a.md", depth: 1 } };
-  await put("reader/jr.yaml", { exports: {
-    cli: { show: { call: "./show.mjs", argv: true, examples: [command] } },
-    actions: { probe: { module: "./probe.mjs", examples: [action] } },
-  } });
-  const library = await put("library/jr.yaml", {
-    plugins: { notes: "../reader/jr.yaml" }, exports: { cli: { read: "notes#cli/show" } },
-  });
-  const app = await put("app/jr.yaml", {
-    plugins: { books: "../library/jr.yaml" }, exports: { cli: { browse: "books#cli/read" } },
-  });
-  assert.partialDeepStrictEqual(await queryEntries({ from: "notes", name: "probe" }, library),
-    { name: "notes.probe", example: action, examples: [action] });
-  assert.partialDeepStrictEqual(await queryEntries({ name: "browse" }, app),
-    { name: "browse", declaration: { name: "show" }, example: command, examples: [command] });
-  await assert.rejects(queryEntries({ from: "books", name: "notes.probe" }, app), /找不到公开入口.*notes\.probe/);
-});
-
-test("同一模块的具名导出分别执行，缺失成员定位到文件和函数", async (t) => {
-  const { put } = await projectWorkspace(t);
-  await put("math/math.mjs", "export const add = ({a,b}) => a+b, subtract = ({a,b}) => a-b;");
-  await put("math/jr.yaml", "exports: {actions: {add: ./math.mjs#add, subtract: ./math.mjs#subtract}}");
-  const consumer = await put("app/jr.yaml", "plugins: {calc: ../math/jr.yaml}");
-  const math = await put("app/sub/math.yaml", `tasks:
-  - {id: sum, run: {$calc.add: {a: 7, b: 2}}}
-  - {id: diff, run: {$calc.subtract: {a: 7, b: 2}}}`);
-  const { registry } = await loadActions(consumer);
-  assert.deepEqual(await runComposition(math, null, registry), [
-    { id: "sum", result: 9 }, { id: "diff", result: 5 },
-  ]);
-  await put("math/jr.yaml", "exports: {actions: {subtract: ./math.mjs#missing}}");
-  await assert.rejects(loadActions(consumer), /math\.mjs.*missing/);
-});
-
-test("不同来路能共用同一依赖，真正成环、重复键和展开后同名都应拒绝", async (t) => {
-  const { put, consumer } = await authorProject(t);
-  for (const [side, value] of [["left", 1], ["right", 2]] as const) {
-    await put(side + "/jr.yaml", {
-      plugins: { member: "../author/jr.yaml" }, exports: { actions: { mark: "./mark.yaml" } },
-    });
-    await put(side + "/mark.yaml", { run: { "$member.mark": value } });
-  }
-  const suite = await put("suite/jr.yaml", "plugins: {left: ../left/jr.yaml, right: ../right/jr.yaml}");
-  const shared = await loadActions(suite);
-  const run = await put("suite/both.yaml", `tasks:
-  - {id: l, run: {$left.mark: {}}}
-  - {id: r, run: {$right.mark: {}}}`);
-  assert.deepEqual(await runComposition(run, null, shared.registry), [
-    { id: "l", result: { v: 1, value: 1 } }, { id: "r", result: { v: 1, value: 2 } },
-  ]);
-  await put("left/jr.yaml", "plugins: {back: ../suite/jr.yaml}");
-  await assert.rejects(loadActions(suite), /循环.*suite[/\\]jr\.yaml.*left[/\\]jr\.yaml.*suite[/\\]jr\.yaml/);
-  await put("app/jr.yaml", "plugins: {one: a, one: b}");
-  await assert.rejects(listEntries(consumer), /jr\.yaml.*重复键/);
-  await put("app/jr.yaml", "plugins: {one: ../author/jr.yaml, one.mark: ../author/impl.mjs}");
-  await assert.rejects(loadActions(consumer), /jr\.yaml.*冲突.*one\.mark/);
+test("同一模块的具名导出分别执行，缺失成员定位到文件和函数", async t => {
+  const { put, cleanup } = await projectWorkspace(t);
+  await put("math.mjs", "export const add = ({a,b}) => a+b, subtract = ({a,b}) => a-b;");
+  const file = await put("jr.yaml", { exports: { actions: {
+    add: "./math.mjs#add", subtract: "./math.mjs#subtract", bad: "./math.mjs#missing",
+  } } });
+  const math = await openActions(file);
+  cleanup.defer(() => math.close());
+  const input = { a: 7, b: 2 };
+  assert.equal(await math.call("add", input), 9);
+  assert.equal(await math.call("subtract", input), 5);
+  await assert.rejects(math.call("bad", input), /math\.mjs.*missing/);
 });

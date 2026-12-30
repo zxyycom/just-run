@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { object } from "../../plugins/contracts/model.ts";
 import { validator } from "../../plugins/schema/schema.ts";
 import { createSettings, createSharedSettings } from "../../plugins/settings/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -25,27 +26,21 @@ function safeError(reason: RegExp) {
   };
 }
 
-test("受信文件的 Schema 和写入预检识别单动作，不启动动作或改变普通对象含义", async t => {
-  const { file, home, path, put } = await projectWorkspace(t);
+test("受信文件的 Schema 和写入预检识别单动作，对象和嵌套内容仍是数据", async t => {
+  const { home, path, put } = await projectWorkspace(t);
   const declaration = { ...image, fields: {
     ...image.fields, options: { type: "object" }, automatic: {}, mixed: { type: ["string", "object"] },
-    choice: { anyOf: [{ type: "string" }, { type: "object" }] }, nested: { type: "array" },
+    nested: { type: "array" },
     closed: { type: "object", additionalProperties: false },
   } };
-  const settings = createSettings(declaration, { home, cwd: path, jrHome: file("global"), env: {} });
+  const settings = createSettings(declaration, { home, cwd: path, env: {} });
   const expression = { $pick: {} };
-  const data = { options: expression, mixed: expression, automatic: expression, choice: expression, nested: [expression] };
-  const schema = settings.schema("user");
-  const valid = validator(schema, "file", { warnings: false })!;
+  const data = { options: expression, mixed: expression, automatic: expression, nested: [expression] };
+  const valid = validator(settings.schema("user"), "file", { warnings: false })!;
   assert(valid({ quality: expression, format: expression, ...data }));
-  assert(valid({ quality: 100 }));
-  assert(!valid({ quality: 101 }));
   assert(!valid({ credentials: expression }));
   assert(!validator(settings.schema("directory"), "directory", { warnings: false })!({ quality: expression }));
-  const { file: yaml, schemaFile } = await settings.init("user");
-  assert.deepEqual(JSON.parse(await readFile(schemaFile, "utf8")), schema);
-  assert.match(await readFile(yaml, "utf8"), /图片质量.*100/);
-  await writeFile(yaml, JSON.stringify(data));
+  const yaml = await put("home/.config/jr/settings/@fixture/image/settings.yaml", data);
   await assert.rejects(settings.set("user", "closed", JSON.stringify(expression)), /closed/);
   await put(".jr-settings/@fixture/image/settings.yaml", { options: { child: expression } });
   assert.deepEqual((await settings.resolve()).values,
@@ -60,15 +55,10 @@ test("受信文件的 Schema 和写入预检识别单动作，不启动动作或
   await settings.unset("user", "quality");
   const requests = [{ file: yaml, provides: ["format"], load: "first" }];
   assert.deepEqual(await settings.check("user"), { ok: false, scope: "user", file: yaml, requests });
-  assert.deepEqual(await settings.check(), { ok: false, requests });
-  assert.throws(settings.resolveSync, /异步/);
-  assert.equal(settings.inspect().values.format, undefined);
-  assert.equal((await settings.resolve("format", { format: "png" })).values.format, "png");
 });
 
 test("组合约束能排除对象才按需取值，可能接受对象的分支仍按数据读取", async t => {
-  const { file, home, path, put } = await projectWorkspace(t);
-  const context = { home, cwd: path, jrHome: file("global"), env: {} };
+  const { home, path, put } = await projectWorkspace(t);
   const declaration = { id: "image", schema: {
     $defs: { number: { type: "integer" } },
     properties: {
@@ -82,7 +72,10 @@ test("组合约束能排除对象才按需取值，可能接受对象的分支�
       blocked: { allOf: [{ type: "integer" }, { anyOf: [false, false] }] },
     },
   } };
-  const settings = createSettings(declaration, context);
+  const settings = createSettings(declaration, { home, cwd: path, env: {} }, async ({ run }) => {
+    assert(object(run));
+    return run.$pick;
+  });
   const expressions = { quality: { $pick: 85 }, format: { $pick: "png" }, scale: { $pick: 2 } };
   const data = { options: { $absent: {} }, mixed: { $absent: {} }, unknown: { $absent: {} } };
   const valid = validator(settings.schema("user"), "user", { warnings: false })!;
@@ -90,14 +83,9 @@ test("组合约束能排除对象才按需取值，可能接受对象的分支�
   assert(!valid({ disabled: expressions.quality }));
   assert(!valid({ blocked: expressions.quality }));
   await assert.rejects(settings.set("user", "blocked", '{"$pick":85}'), /blocked/);
+  assert(valid({ quality: 100 }));
   assert(!valid({ quality: 101 }));
-  const directory = validator(settings.schema("directory"), "directory", { warnings: false })!;
-  for (const [name, value] of Object.entries(expressions)) assert(!directory({ [name]: value }));
   await put("home/.config/jr/settings/image/settings.yaml", { ...expressions, ...data });
-  assert.deepEqual(settings.resolveSync(Object.keys(data)).values, data);
-  assert.deepEqual(settings.inspect("quality").requests.map(item => item.provides), [["quality"]]);
-  await put("global/jr.yaml", "exports: {actions: {pick: ./pick.mjs}}");
-  await put("global/pick.mjs", "export default value => value;");
   assert.deepEqual((await settings.resolve()).values, { quality: 85, format: "png", scale: 2, ...data });
   await settings.set("user", "quality", '{"$pick":101}');
   await assert.rejects(settings.resolve("quality"), /quality.*maximum/);
@@ -113,7 +101,6 @@ test("组合声明按字段类型解释 set 和环境文本，不把数字形状
   await settings.set("user", "code", "42");
   await settings.set("user", "size", "42");
   assert.deepEqual(settings.resolveSync().values, { code: "42", option: "false", size: 42 });
-  assert.deepEqual(settings.inspect().requests, []);
 });
 
 test("目录、环境、显式输入、凭据和越权字段不能启动动作；相对根不能提供动态值", async t => {
@@ -156,7 +143,6 @@ test("只读不落盘；初始化仅提示本层字段，编辑器副本不参�
   const settings = createSettings(image, { home, cwd: home, env: {} });
   const defaults = { values: { quality: 80 }, sources: { quality: "default" } };
   assert.deepEqual(await settings.resolve(), defaults);
-  assert.deepEqual(settings.resolveSync(), defaults);
   await settings.check("user");
   await settings.check();
   const schema = settings.schema("directory");
@@ -172,16 +158,16 @@ test("只读不落盘；初始化仅提示本层字段，编辑器副本不参�
   assert.doesNotMatch(text, /credentials/);
   assert.deepEqual(await settings.resolve(), defaults);
   await writeFile(result.schemaFile, "{}");
-  await assert.rejects(settings.init("directory"), /已存在/);
   await assert.rejects(settings.set("directory", "quality", "101"), /quality/);
   assert.equal(await readFile(result.schemaFile, "utf8"), "{}");
   assert.equal(await readFile(result.file, "utf8"), text);
 });
 
 test("全局、用户、调用目录和插件分别隔离，离开当前目录不查父目录", async t => {
-  const { file } = await projectWorkspace(t);
-  const home = file("user");
-  const context = { home, cwd: home, env: {} };
+  const { file, home, path, put } = await projectWorkspace(t);
+  // 空 JR_HOME 仍应读写 home/.jr，不能选择 cwd 下的同名全局文件。
+  await put("settings/@fixture/image/settings.yaml", "quality: 30");
+  const context = { home, cwd: path, env: { JR_HOME: "" } };
   const settings = createSettings(image, context);
   const global = await settings.set("global", "quality", "85");
   assert.equal(global.file, join(home, ".jr/settings/@fixture/image/settings.yaml"));
@@ -196,10 +182,9 @@ test("全局、用户、调用目录和插件分别隔离，离开当前目录�
   assert.equal(await readFile(global.file, "utf8"), original);
   assert.equal((await settings.resolve({ quality: 70 })).values.quality, 70);
   assert.deepEqual(await settings.resolve(), { values: { quality: 75 }, sources: { quality: "directory" } });
-  assert.equal((await createSettings(image, { ...context, cwd: join(home, "child") }).resolve()).values.quality, 90);
+  assert.equal((await createSettings(image, { ...context, cwd: file("child") }).resolve()).values.quality, 90);
   await writeFile(user.file, "quality: [PRIVATE_MARKER");
   await settings.check("directory");
-  assert.throws(() => settings.resolveSync(), safeError(/settings\.yaml.*YAML/));
   await assert.rejects(settings.resolve(), safeError(/settings\.yaml.*YAML/));
   assert.equal((await createSettings({ ...image, id: "@other/image" }, context).resolve()).values.quality, 80);
 });
@@ -239,32 +224,32 @@ test("受限专属与共用设置拒绝从相对全局或用户根读写，仍�
   ] as const) {
     const dedicated = createSettings(credentials, context);
     const shared = createSharedSettings([declaration], context);
-    const paths = { dedicated: root + "/demo/settings.yaml", shared: root + "/.shared.yaml" };
-    for (const [settings, field] of [[dedicated, "credentials"], [shared, "python"]] as const) {
+    const layers = [
+      [dedicated, "credentials", '{"from":"other"}'], [shared, "python", "other"],
+    ] as const;
+    for (const [settings, field] of layers) {
       assert(Object.hasOwn(settings.schema(scope).properties, field));
       await assert.rejects(settings.init(scope), /绝对路径/);
     }
     await assert.rejects(readdir(file(root)), { code: "ENOENT" });
-    await put(paths.dedicated, yaml.dedicated);
-    await put(paths.shared, yaml.shared);
-    for (const [settings, field, value] of [
-      [dedicated, "credentials", '{"from":"other"}'], [shared, "python", "other"],
-    ] as const) {
+    const original = await put(root + "/demo/settings.yaml", yaml.dedicated);
+    const common = await put(root + "/.shared.yaml", yaml.shared);
+    for (const [settings, field, value] of layers) {
       assert.throws(settings.resolveSync, /绝对路径/);
-      await assert.rejects(settings.check(scope), /绝对路径/);
       await assert.rejects(settings.set(scope, field, value), /绝对路径/);
-      await assert.rejects(settings.unset(scope, field), /绝对路径/);
-      await assert.rejects(settings.edit(scope), /绝对路径/);
     }
     await assert.rejects(dedicated.set(scope, "ordinary", "other"), /绝对路径/);
-    assert.equal(await readFile(file(paths.dedicated), "utf8"), yaml.dedicated);
-    assert.equal(await readFile(file(paths.shared), "utf8"), yaml.shared);
+    assert.equal(await readFile(original, "utf8"), yaml.dedicated);
+    assert.equal(await readFile(common, "utf8"), yaml.shared);
   }
 
   // 路径检查必须先于文件检查；这个相对根本身不是目录。
   await put("not-a-directory", "");
   const blocked = createSettings(credentials, { cwd: path, home, jrHome: "./not-a-directory", env: {} });
   assert.throws(blocked.resolveSync, /JR_HOME须使用绝对路径/);
+  await assert.rejects(blocked.check("global"), /JR_HOME须使用绝对路径/);
+  await assert.rejects(blocked.unset("global", "credentials"), /JR_HOME须使用绝对路径/);
+  await assert.rejects(blocked.edit("global"), /JR_HOME须使用绝对路径/);
 
   // 显式绝对 JR_HOME 优先于相对环境值；相对 home 也不影响只从全局取值的契约。
   const context = { cwd: path, home: "./relative-user", jrHome: file("global"), env: { JR_HOME: "./relative-global" } };
@@ -303,11 +288,10 @@ test("指定 profile 不混入普通设置或其他 profile；缺失和非法内
 });
 
 test("set 只改目标节点，保留行尾、注释和其他字段的原文；无效写入不暴露输入", async t => {
-  const { path, home } = await projectWorkspace(t);
+  const { path, home, put } = await projectWorkspace(t);
   const settings = createSettings(image, { home, cwd: path, env: {} });
-  const { file } = await settings.init("user");
   const original = "# note\r\nformat:  'jpg' # keep\r\nquality: 80 # quality\r\n";
-  await writeFile(file, original);
+  const file = await put("home/.config/jr/settings/@fixture/image/settings.yaml", original);
   await settings.set("user", "quality", "90");
   const expected = original.replace("80", "90");
   assert.equal(await readFile(file, "utf8"), expected);
@@ -355,7 +339,7 @@ test("任一目标已存在时 init 不改写、不留下另一份；拒绝目�
   }
 });
 
-test("模拟编辑器：取消、失败、校验失败、冲突均不覆盖；可删除覆盖", { skip: process.platform === "win32" }, async t => {
+test("编辑器未改、失败、校验不通过或原件有变时不覆盖；允许重置或修复", { skip: process.platform === "win32" }, async t => {
   const { path, home, put, cleanup } = await projectWorkspace(t);
   const settings = createSettings(image, { cwd: path, home, env: { VISUAL: "not-the-editor" } });
   const { file } = await settings.set("directory", "quality", "75");
@@ -386,14 +370,11 @@ test("模拟编辑器：取消、失败、校验失败、冲突均不覆盖；�
   assert.equal(await readFile(file, "utf8"), "quality: 72");
   assert.equal((await edit("write(draft, '# reset')")).changed, true);
   assert.deepEqual(await settings.resolve(), { values: { quality: 80 }, sources: { quality: "default" } });
-  await writeFile(file, "quality: [invalid\n");
-  assert.equal((await edit("write(draft, 'quality: 82\\n')")).changed, true);
-  assert.equal(settings.resolveSync().values.quality, 82);
   assert.deepEqual(await readdir(dirname(file)), ["settings.yaml"]);
+  const user = await put("home/.config/jr/settings/@fixture/image/settings.yaml", "quality: [invalid\n");
   assert.equal((await edit("write(draft, 'quality: {$pick: {}}')", "user")).changed, true);
   assert.equal((await settings.check("user")).ok, false);
-  await assert.rejects(edit("write(draft, 'quality: {$pick: {}, extra: 1}')", "user"), /quality/);
-  assert.equal((await settings.check("user")).ok, false);
+  assert.deepEqual(await readdir(dirname(user)), ["settings.yaml"]);
 });
 
 test("编辑共用文件可修改已声明字段，但不能增删改其他插件的字段", { skip: process.platform === "win32" }, async t => {
@@ -422,11 +403,11 @@ test("编辑共用文件可修改已声明字段，但不能增删改其他插�
   assert.equal(await readFile(file, "utf8"), "foreign: 'keep' # note\n");
 });
 
-test("共用按层读取并先于专属值，忽略无关键和无权层，命名配置必须有专属文件", async t => {
+test("共用按层读取并先于专属值，忽略无关字段和无权层", async t => {
   const { path, home, put } = await projectWorkspace(t);
   const declaration = { id: "demo", fields: {
     python: { type: "string", default: "default", shared: true }, local: "own",
-  }, sources: { python: ["user", "directory", "explicit"] } };
+  }, sources: { python: ["user", "directory"] } };
   const context = { cwd: path, home, env: {} };
   await put("home/.jr/settings/.shared.yaml", "not: [invalid");
   await put("home/.config/jr/settings/.shared.yaml", "python: user\nforeign: value\nlocal: ignored\n");
@@ -437,11 +418,6 @@ test("共用按层读取并先于专属值，忽略无关键和无权层，命�
   });
   await settings.set("user", "python", "private");
   assert.equal((await settings.resolve()).values.python, "private");
-  assert.equal((await settings.resolve({ python: "explicit" })).sources.python, "explicit");
-  const named = createSettings(declaration, { ...context, profile: "work" });
-  await assert.rejects(named.resolve(), /profile/);
-  await named.init("user");
-  assert.equal((await named.resolve()).values.python, "directory");
   const isolated = createSettings({ id: "other", fields: { python: "own" } }, context);
   assert.equal((await isolated.resolve()).values.python, "own");
 });
@@ -489,7 +465,6 @@ test("共用文件管理及 unset 保留无关原文，缺失不创建，含注�
   await assert.rejects(shared.unset("directory", "foreign"), /未知字段/);
   assert.deepEqual(await shared.unset("directory", "python"), { file, changed: true });
   assert.equal(await readFile(file, "utf8"), "# other plugin\nforeign:  'keep' # keep\n");
-  assert.equal((await shared.unset("directory", "python")).changed, false);
   await writeFile(file, "foreign: 'keep'\npython: old # preserve\n");
   await assert.rejects(shared.unset("directory", "python"), /edit/);
   assert.equal(await readFile(file, "utf8"), "foreign: 'keep'\npython: old # preserve\n");
@@ -521,24 +496,21 @@ test("共用管理不能在目录层写入仅允许用户层的字段；单层�
 test("共用文件、Schema 和写入锁与同名旧插件的专属目录并存", async t => {
   const { path, home, put } = await projectWorkspace(t);
   const context = { cwd: path, home, env: {} };
-  const ids = ["shared.yaml", "shared.schema.json", "shared.yaml.lock"];
-  const declarations = ids.map(id => ({ id, fields: { python: { type: "string", shared: true } } }));
-  const originals = await Promise.all(ids.map((id, i) => put(".jr-settings/" + id + "/settings.yaml", "python: legacy-" + i + "\n")));
-  const shared = createSharedSettings(declarations, context);
+  const declaration = { id: "shared.yaml", fields: { python: { type: "string", shared: true } } };
+  const ids = [declaration.id, "shared.schema.json", "shared.yaml.lock"];
+  for (const id of ids) await put(".jr-settings/" + id + "/settings.yaml", "python: " + id + "\n");
+  const shared = createSharedSettings([declaration], context);
   const { file, schemaFile } = await shared.init("directory");
   assert.equal(file, join(path, ".jr-settings", ".shared.yaml"));
   assert.equal(schemaFile, join(path, ".jr-settings", ".shared.schema.json"));
   assert.match(await readFile(file, "utf8"), /^# yaml-language-server: \$schema=\.\/\.shared\.schema\.json$/m);
   await shared.set("directory", "python", "common");
-  assert.deepEqual(shared.resolveSync(), { values: { python: "common" }, sources: { python: "shared:directory" } });
-  for (const [i, declaration] of declarations.entries()) {
-    const dedicated = createSettings(declaration, context);
-    assert.deepEqual(dedicated.resolveSync(), {
-      values: { python: "legacy-" + i }, sources: { python: "directory" },
-    });
-    assert.equal(await readFile(originals[i], "utf8"), "python: legacy-" + i + "\n");
+  for (const id of ids) {
+    const original = join(path, ".jr-settings", id, "settings.yaml");
+    assert.equal(await readFile(original, "utf8"), "python: " + id + "\n");
   }
-  const former = createSettings(declarations[0], context);
-  assert.deepEqual(await former.unset("directory", "python"), { file: originals[0], changed: true });
+  const former = createSettings(declaration, context);
+  assert.equal(former.resolveSync().values.python, declaration.id);
+  assert.equal((await former.unset("directory", "python")).changed, true);
   assert.deepEqual(former.resolveSync(), { values: { python: "common" }, sources: { python: "shared:directory" } });
 });

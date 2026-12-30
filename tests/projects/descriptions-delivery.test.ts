@@ -1,16 +1,20 @@
-import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { describe, entry } from "../../plugins/declarations/inspect.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { artifact } from "../../plugins/build/artifact.ts";
+import { publishFeed } from "../../plugins/build/release.ts";
 import { documentMapper } from "../../plugins/build/resources.ts";
 import { stageReleases } from "../../plugins/delivery/releases.ts";
+import { readJson } from "../../plugins/dsl/document.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
+import { deps, install } from "../../plugins/manager/index.ts";
 import { object } from "../../plugins/contracts/model.ts";
+import { sourceLauncher } from "../support/launcher.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("包内挂载的 defs 按交付来源查改名页，旧包不猜同名页，显式入口映射优先", async t => {
@@ -39,9 +43,7 @@ test("包内挂载的 defs 按交付来源查改名页，旧包不猜同名页�
 });
 
 test("实际构建与本地发行安装保留重映射阅读入口，不执行所查命令", async t => {
-  const { put, file } = await projectWorkspace(t);
-  await mkdir(file("author"), { recursive: true });
-  await mkdir(file("consumer"), { recursive: true });
+  const { put, file, home } = await projectWorkspace(t);
   await put("author/jr.yaml", {
     name: "reader", version: "1.0.0", description: "fixture", resources: "./resources.yaml",
     docs: "./README.md#首页",
@@ -55,39 +57,43 @@ test("实际构建与本地发行安装保留重映射阅读入口，不执行�
   await put("author/resources.yaml", { "docs/start.md": "./README.md", "guide.md": "./read.md" });
   await put("author/README.md", "# Offline guide\n");
   await put("author/read.md", "# Usage\n");
-  await put("author/run.mjs", 'throw new Error("查询执行了业务"); export default () => null;');
-  const feed = "../home/sources/local/reader";
-  await put("consumer/jr.yaml", { plugins: { lib: feed + "/jr.yaml" } });
-  const env = { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: file("home"), HOME: file("home"), USERPROFILE: file("home"),
-    XDG_CONFIG_HOME: file("config"), XDG_CACHE_HOME: file("cache"), XDG_DATA_HOME: file("data") };
-  function jr(dir: string, ...args: string[]) {
-    return execFileSync(process.execPath, [sourceLauncher, ...args], { cwd: file(dir), env, encoding: "utf8", timeout: 45_000 });
-  }
-  jr("author", "build");
-  jr("author", "publish", "dist", feed);
-  jr("consumer", "install", "--in", ".");
+  await put("author/run.mjs", `import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+writeFileSync(join(process.env.JR_HOME, "loaded"), "yes");
+export default () => null;`);
+  await put("consumer/jr.yaml", { plugins: { lib: "../home/sources/local/reader/jr.yaml" } });
+  const directory = file("author");
+  await artifact({ directory });
+  await publishFeed({ directory, feed: join(home, "sources/local/reader") });
+  await install({ in: file("consumer") });
   await rename(file("author/dist"), file("moved"));
   await rename(file("author"), file("retired"));
-  const artifact = file("moved/read.mjs");
-  assert(!(await readFile(artifact, "utf8")).includes(JSON.stringify(file("author/jr.yaml"))));
-  const independent: unknown = JSON.parse(jr("consumer", "show", "read", "--artifact", artifact));
+  const script = file("moved/read.mjs");
+  const source = await readFile(script, "utf8");
+  assert(!source.includes(JSON.stringify(directory).slice(1, -1)), "制品泄露作者目录");
+  const output = execFileSync(process.execPath, [sourceLauncher, "show", "read", "--artifact", script], {
+    cwd: file("consumer"), encoding: "utf8", timeout: 45_000, windowsHide: true,
+    env: { JR_INVOKED_AS: "global-jr", JR_HOME: home, HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot },
+  });
+  const independent: unknown = JSON.parse(output);
   assert(object(independent));
   const page = (entry: string, section: string) => ({ status: "available", entry, link: entry + "#" + section });
   assert.deepEqual(independent.documentation, page(file("moved/docs/start.md"), "首页"));
   assert.deepEqual(independent.docs, page(file("moved/guide.md"), "命令"));
-  assert.partialDeepStrictEqual(await queryEntries({ name: "read", artifact, path: "o" }),
+  assert.partialDeepStrictEqual(await queryEntries({ name: "read", artifact: script, path: "o" }),
     { docs: page(file("moved/guide.md"), "打开") });
   // 同字节长度的替换保留有效偏移，不能因为尾标格式损坏而误通过。
-  const wrong = (await readFile(artifact, "utf8")).replace('"fragment":"首页"', '"fragment":"错节"');
+  const wrong = source.replace('"fragment":"首页"', '"fragment":"错节"');
+  assert(wrong !== source, "缺少可替换的首页章节");
   const tampered = await put("moved/wrong.mjs", wrong);
   await assert.rejects(queryEntries({ name: "read", artifact: tampered }), /文档章节与 docs 不符/);
-  const installed: unknown = JSON.parse(jr("consumer", "deps", "lib", "--in", "."));
+  const installed = await deps({ in: file("consumer"), alias: "lib" });
   assert(object(installed) && typeof installed.directory === "string");
   const expected = join(installed.directory, "docs/start.md");
   assert.deepEqual(installed.documentation, page(expected, "首页"));
   assert.equal(await readFile(expected, "utf8"), "# Offline guide\n");
   const manifest = join(installed.directory, "jr.yaml");
-  assert.deepEqual((await describe({ file: manifest })).documentation, installed.documentation);
+  assert.deepEqual((await describe({ file: manifest })).documentation, page(expected, "首页"));
   const guide = join(installed.directory, "guide.md");
   const action = { file: manifest, name: "load", kind: "action" };
   assert.partialDeepStrictEqual(await queryEntries({ name: "load", source: "local" }), { docs: { status: "unknown" } });
@@ -112,74 +118,74 @@ test("实际构建与本地发行安装保留重映射阅读入口，不执行�
   await rename(guide + ".saved", guide);
 
   // 每次只改一处；仅检查插件首页的实现不能替动作或命令挡住伪造。
-  const original = await readFile(manifest, "utf8");
-  for (const change of [{ version: "2.0.0" }, { name: "other" }]) {
-    await writeFile(manifest, JSON.stringify({ ...JSON.parse(original), ...change }));
-    await assert.rejects(describe({ file: manifest }), /名称或版本与发行锁不一致/);
-    await assert.rejects(entry(action), /名称或版本与发行锁不一致/);
-    await assert.rejects(queryEntries({ name: "load", kind: "action" }, manifest), /名称或版本与发行锁不一致/);
-  }
-  const changedAction = JSON.parse(original);
-  changedAction.exports.actions.load.version = "1.0.0";
-  await writeFile(manifest, JSON.stringify(changedAction));
-  await assert.rejects(entry(action), /版本与发行锁不一致/);
-  const plugin = JSON.parse(original);
-  plugin.documentation = { status: "unavailable" };
-  await writeFile(manifest, JSON.stringify(plugin));
+  const original = await readJson(manifest);
+  assert(object(original) && object(original.exports));
+  await writeFile(manifest, JSON.stringify({ ...original, version: "2.0.0" }));
+  await assert.rejects(describe({ file: manifest }), /名称或版本与发行锁不一致/);
+  await writeFile(manifest, JSON.stringify({ ...original, name: "other" }));
+  await assert.rejects(entry(action), /名称或版本与发行锁不一致/);
+  await assert.rejects(queryEntries({ name: "read" }, manifest), /名称或版本与发行锁不一致/);
+  await writeFile(manifest, JSON.stringify({ ...original, documentation: { status: "unavailable" } }));
   await assert.rejects(describe({ file: manifest }), /文档描述与发行锁不一致/);
-  const redirected = JSON.parse(original);
-  redirected.exports.actions.load.documentation.entry = "docs/start.md";
-  await writeFile(manifest, JSON.stringify(redirected));
+  const { actions, cli } = original.exports;
+  assert(object(actions));
+  const { load } = actions;
+  assert(object(load) && object(load.documentation));
+  const altered = { ...load, version: "1.0.0" };
+  await writeFile(manifest, JSON.stringify({ ...original, exports: { ...original.exports, actions: { load: altered } } }));
+  await assert.rejects(entry(action), /load 入口或版本与发行锁不一致/);
+  const redirected = { ...load, documentation: { ...load.documentation, entry: "docs/start.md" } };
+  await writeFile(manifest, JSON.stringify({ ...original, exports: { ...original.exports, actions: { load: redirected } } }));
   await assert.rejects(entry(action), /文档描述与发行锁不一致/);
-  const forged = JSON.parse(original);
-  forged.exports.cli.read.docs = "./read.md#伪造";
-  await writeFile(manifest, JSON.stringify(forged));
+  assert(object(cli) && object(cli.read));
+  const forged = { ...cli.read, docs: "./read.md#伪造" };
+  await writeFile(manifest, JSON.stringify({ ...original, exports: { ...original.exports, cli: { read: forged } } }));
   await assert.rejects(queryEntries({ name: "read" }, manifest), /文档描述与发行锁不一致/);
+  await assert.rejects(readFile(join(home, "loaded")), { code: "ENOENT" });
 });
 
-test("资源数组随构建定位 README；动态生成器仅在构建执行，查询保持未知", async t => {
+test("动态资源仅构建时生成一次，真实来源能定位，生成的同名内容不能冒充源页", async t => {
   const { put, file } = await projectWorkspace(t);
-  await put("array/jr.yaml", { name: "array", resources: ["./README.md"], exports: { cli: { read: { call: "./run.mjs" } } } });
-  await put("array/README.md", "# Array\n");
-  await put("array/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
-  await artifact({ directory: file("array"), out: file("array-dist") });
-  const arrayResult = await queryEntries({ name: "read", artifact: file("array-dist/read.mjs") });
-  assert.partialDeepStrictEqual(arrayResult, { documentation: { status: "available", entry: file("array-dist/README.md") } });
-  await put("dynamic/jr.yaml", { name: "dynamic", resources: { call: "./generate.mjs" }, exports: { cli: { read: { call: "./run.mjs" } } } });
+  const manifest = await put("dynamic/jr.yaml", {
+    name: "dynamic", resources: { call: "./generate.mjs" },
+    exports: { cli: { read: { call: "./run.mjs", docs: "./guide.md" } } },
+  });
   await put("dynamic/README.md", "# Source\n");
-  await put("dynamic/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
-  await put("dynamic/generate.mjs", `import { appendFileSync } from "node:fs"; import { join } from "node:path";
-    export default ({root}) => { appendFileSync(join(root, "calls"), "x"); return {"docs/start.md": {content: "# Generated"}}; };`);
-  await artifact({ directory: file("dynamic"), out: file("dynamic-dist") });
+  await put("dynamic/guide.md", "# Guide\n");
+  await put("dynamic/run.mjs", "export default () => null;");
+  await put("dynamic/generate.mjs", `import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+export default ({ root }) => {
+  appendFileSync(join(root, "calls"), "x");
+  return { "README.md": { content: "# Generated" }, "docs/start.md": "./guide.md" };
+};`);
+  await artifact({ directory: file("dynamic") });
   assert.equal(await readFile(file("dynamic/calls"), "utf8"), "x");
-  assert.partialDeepStrictEqual(await describe({ file: file("dynamic/jr.yaml") }),
+  assert.equal(await readFile(file("dynamic/dist/README.md"), "utf8"), "# Generated");
+  assert.partialDeepStrictEqual(await describe({ file: manifest }),
     { documentation: { status: "available", entry: file("dynamic/README.md") } });
-  const generated = await queryEntries({ name: "read", artifact: file("dynamic-dist/read.mjs") });
-  assert.partialDeepStrictEqual(generated, { documentation: { status: "unknown" } });
+  const generated = await queryEntries({ name: "read", artifact: file("dynamic/dist/read.mjs") });
+  assert.partialDeepStrictEqual(generated, {
+    documentation: { status: "unknown" }, docs: { status: "available", entry: file("dynamic/dist/docs/start.md") },
+  });
   assert.equal(await readFile(file("dynamic/calls"), "utf8"), "x");
-  await put("dynamic-mapped/jr.yaml", { name: "dynamic-mapped", resources: { call: "./generate.mjs" }, exports: { cli: { read: { call: "./run.mjs" } } } });
-  await put("dynamic-mapped/README.md", "# Mapped\n");
-  await put("dynamic-mapped/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
-  await put("dynamic-mapped/generate.mjs", `import { appendFileSync } from "node:fs"; import { join } from "node:path";
-    export default ({root}) => { appendFileSync(join(root, "calls"), "y"); return {"docs/start.md": "./README.md"}; };`);
-  await artifact({ directory: file("dynamic-mapped"), out: file("mapped-dynamic-dist") });
-  const mapped = await queryEntries({ name: "read", artifact: file("mapped-dynamic-dist/read.mjs") });
-  assert.partialDeepStrictEqual(mapped, { documentation: { status: "available", entry: file("mapped-dynamic-dist/docs/start.md") } });
-  assert.equal(await readFile(file("dynamic-mapped/calls"), "utf8"), "y");
 });
 
-test("独立构建的 Declarations 可在空目录运行查询动作", async t => {
-  const { put, file } = await projectWorkspace(t);
+test("独立构建的 Declarations 从资源数组交付首页并在仓外运行查询动作", async t => {
+  const { put, file, home } = await projectWorkspace(t);
   const manifest = await put("target/jr.yaml", { name: "target", exports: { actions: { read: "./run.mjs" } } });
   await put("target/README.md", "# Target\n");
-  await put("target/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
-  await artifact({ directory: join(process.cwd(), "plugins/declarations"), out: file("declarations-dist") });
-  const program = `const m = await import(process.argv[1]); const v = await m.describe({file: process.argv[2]}); console.log(JSON.stringify(v));`;
-  const { pathToFileURL } = await import("node:url");
-  const output = execFileSync(process.execPath, ["--input-type=module", "-e", program,
-    pathToFileURL(file("declarations-dist/inspect.mjs")).href, manifest], {
-    cwd: file("target"), env: { PATH: process.env.PATH, HOME: file("empty-home"), JR_HOME: file("empty-home") },
-    encoding: "utf8", timeout: 45_000,
+  const directory = join(import.meta.dirname, "../../plugins/declarations");
+  const out = file("declarations-dist");
+  await artifact({ directory, out, entries: { actions: ["describe"] } });
+  assert.partialDeepStrictEqual(await readJson(join(out, "build.json")), { documentation: { status: "mapped", entry: "README.md" } });
+  assert.deepEqual(await readFile(join(out, "README.md")), await readFile(join(directory, "README.md")));
+  const program = `const { describe } = await import(process.argv[1]);
+console.log(JSON.stringify(await describe({ file: process.argv[2] })));`;
+  const output = execFileSync(process.execPath, ["--no-global-search-paths", "--input-type=module", "-e", program,
+    pathToFileURL(join(out, "inspect.mjs")).href, manifest], {
+    cwd: file("target"), env: { HOME: home, USERPROFILE: home, JR_HOME: home, SystemRoot: process.env.SystemRoot },
+    encoding: "utf8", timeout: 45_000, windowsHide: true,
   });
   const result: unknown = JSON.parse(output);
   assert.partialDeepStrictEqual(result, { name: "target", documentation: { status: "available", entry: file("target/README.md") },

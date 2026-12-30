@@ -6,10 +6,10 @@ import { basename, join, resolve } from "node:path";
 import { test } from "node:test";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("只带 CLI 就能接普通函数；同一个命令改接动作后才需要声明和校验", async t => {
+test("仓库外只带 CLI 就能运行笔记示例、查看帮助并得到用法错误", async t => {
   const { file, put, home } = await projectWorkspace(t);
-  const root = resolve(import.meta.dirname, "../../plugins");
-  await cp(join(root, "cli"), file("cli"), { recursive: true, filter: path => basename(path) !== "node_modules" });
+  const cli = resolve(import.meta.dirname, "../../plugins/cli");
+  await cp(cli, file("cli"), { recursive: true, filter: path => basename(path) !== "node_modules" });
   await put("app/package.json", { private: true, type: "module" });
   await mkdir(file("app/node_modules/@just-run"), { recursive: true });
   await symlink(file("cli"), file("app/node_modules/@just-run/cli"), "junction");
@@ -23,23 +23,12 @@ test("只带 CLI 就能接普通函数；同一个命令改接动作后才需要
     });
     if (result.error) throw result.error;
     assert.equal(result.status, code, result.stderr);
-    if (code) assert.equal(result.stdout, "");
+    assert.equal(code ? result.stdout : result.stderr, "");
     return code ? result.stderr : result.stdout.trim();
   }
   assert.equal(run(0, "count", "  Notes  "), "5");
-  assert.equal(run(0, "count", ""), "0");
-  assert.match(run(0, "count", "--help"), /count <text>/);
-  assert.match(run(2, "count"), /text/);
-
-  // 声明和执行器的独立恢复由 actions-independent 验证。这里更换的是调用方，不改函数、命令签名或参数。
-  await symlink(join(root, "actions"), file("app/node_modules/@just-run/actions"), "junction");
-  await put("app/jr.yaml", { exports: { actions: { count: {
-    module: "./text.mjs#count", schema: { type: "object", properties: { text: { type: "string", minLength: 1 } } },
-  } } } });
-  await copyFile(new URL("./fixtures/notes-action.mjs", import.meta.url), file("app/notes.mjs"));
-  assert.equal(run(0, "count", "  Notes  "), "5");
-  assert.match(run(1, "count", ""), /schema/);
-  assert.match(run(2, "count"), /text/);
+  assert.match(run(0, "count", "--help=cli"), /node notes\.mjs count "  Notes  "/);
+  assert.match(run(2, "count"), /count <text>/);
 });
 
 test("用已有选项绑定不加载槽位、执行器或 DSL；用 --config 执行不加载清单和选源", async t => {

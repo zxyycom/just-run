@@ -10,18 +10,18 @@ async function fixture(t: TestContext) {
   const { root: cwd, file, put } = await developmentWorkspace(t, ["default"], ["check", "gate", "docs"]);
   await put("tsconfig.json", {
     compilerOptions: { noEmit: true, skipLibCheck: true, types: ["node"] },
-    include: ["plugins/**/*.ts"],
+    // 只有同名的两个插件有入口：漏传点名时没有输入，误选兄弟插件则类型报错。
+    include: ["plugins/**/index.ts"],
   });
-  await mkdir(file("node_modules/@just-run"), { recursive: true });
-  await symlink(file("plugins/contracts"), file("node_modules/@just-run/contracts"), "junction");
-  for (const name of ["typescript", "@types/node", "@zxyycom/vibe-check"]) {
+  for (const name of ["typescript", "@types/node", "@just-run/contracts", "@zxyycom/vibe-check"]) {
     const path = "node_modules/" + name;
     await mkdir(dirname(file(path)), { recursive: true });
     await symlink(await realpath(new URL("../../" + path, import.meta.url)), file(path), "junction");
   }
   await put("plugins/default/package.json", {});
-  await put("plugins/default/index.ts", "export {};");
-  await put("plugins/extra/package.json", {});
+  await put("plugins/extensions/extra/package.json", {});
+  await put("plugins/extensions/extra/index.ts", "export {};");
+  await put("plugins/other/extra/index.ts", 'const count: number = "wrong";');
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT; // 子门禁需要启动独立的 Node 测试运行器。
   function run(script: string, ...args: string[]) {
@@ -33,39 +33,43 @@ async function fixture(t: TestContext) {
   return { cwd, file, put, run };
 }
 
-test("无 Git 基准时运行主线；点名后插件的类型错误和失败测试都传到门禁", async t => {
+test("无 Git 基准仍跑九域；类型通过，只有点名插件的测试失败也让门禁失败", async t => {
   const { cwd, put, file, run } = await fixture(t);
   await put("README.md", "# 门禁测试夹具\n");
-  for (const domain of ["execution", "projects", "hosting", "relations", "scheduling", "service", "installation", "distribution"]) {
-    await put(`tests/${domain}/fixture.test.ts`, "export {};");
-  }
-  await put("tests/integrations/fixture.test.ts", 'import { writeFileSync } from "node:fs"; writeFileSync("integrations-ran", "");');
-  await put("plugins/default/tests/special.test.mjs", 'throw new Error("专项测试不能进入主线");');
-  await put("plugins/extensions/extra/package.json", {});
-  await put("plugins/extensions/extra/index.ts", 'const count: number = "wrong";');
-  await put("plugins/extensions/extra/web/check.test.mjs", 'throw new Error("选中才报错");');
+  const domains = [
+    "execution", "projects", "hosting", "relations", "scheduling", "service", "installation", "distribution", "integrations",
+  ];
+  const mark = 'import { writeFileSync } from "node:fs"; writeFileSync(new URL("ran", import.meta.url), "");';
+  for (const domain of domains) await put(`tests/${domain}/fixture.test.ts`, mark);
+  await put("plugins/default/tests/special.test.mjs", mark);
+  await put("plugins/other/extra/package.json", {});
+  await put("plugins/other/extra/web/check.test.mjs", mark);
+  await put("plugins/extensions/extra/web/check.test.mjs", mark + '\nthrow new Error("点名测试失败");');
   const git = spawnSync("git", ["init", "--quiet", "--template="], { cwd, encoding: "utf8", timeout: 10_000 });
   if (git.error) throw git.error;
   assert.equal(git.status, 0, git.stderr);
 
-  const main = run("gate");
-  assert.equal(main.status, 0, main.stderr || main.stdout);
-  assert.ok(existsSync(file("integrations-ran")), main.stdout);
-  const notice = main.stdout + "\n" + main.stderr;
-  assert.match(notice, /无法比较 Git 变更.*清单外插件：/);
-  assert.match(notice, /extensions\/extra/);
-  assert.match(notice, /(?:：|、)extra(?:、|。)/);
-
   const selected = run("gate", "--plugin", "extensions/extra");
-  assert.equal(selected.status, 1, selected.stderr || selected.stdout);
   const report = selected.stdout + "\n" + selected.stderr;
-  assert.match(report, /typecheck .*failed/);
+  assert.equal(selected.status, 1, report);
+  for (const domain of domains) assert.ok(existsSync(file(`tests/${domain}/ran`)), domain + "\n" + report);
+  assert.ok(existsSync(file("plugins/extensions/extra/web/ran")), report);
+  assert.ok(!existsSync(file("plugins/other/extra/web/ran")), report);
+  assert.ok(!existsSync(file("plugins/default/tests/ran")), report);
+  const notice = report.split("\n").find(line => line.includes("无法比较 Git 变更"));
+  assert(notice, report);
+  assert.match(notice, /未检查.*other\/extra/);
+  assert.doesNotMatch(notice, /extensions\/extra/);
+  assert.match(report, /typecheck .*passed/);
   assert.match(report, /plugin:extensions\/extra .*failed/);
+  assert.match(report, /failed: 1\b/);
+  assert.match(report, /unavailable: 0\b/);
+  assert.match(selected.stderr, /查看详情：node .*plugins\/extensions\/extra\/web\/check\.test\.mjs/);
 });
 
-test("点名检查直接依赖和必需 peer，允许缺少可选包", async t => {
+test("点名检查逐项报告缺少的必需依赖；只补必需项后，报出该插件的类型错误", async t => {
   const { put, run } = await fixture(t);
-  await put("plugins/extra/package.json", {
+  await put("plugins/other/extra/package.json", {
     dependencies: { local: "1" },
     devDependencies: { builder: "1" },
     optionalDependencies: { feature: "1" },
@@ -73,12 +77,14 @@ test("点名检查直接依赖和必需 peer，允许缺少可选包", async t =
     peerDependenciesMeta: { extension: { optional: true } },
   });
   const required = ["local", "builder", "host"];
-  const missing = run("check", "--plugin", "extra");
+  const missing = run("check", "--plugin", "other/extra");
   assert.equal(missing.status, 1, missing.stderr);
   for (const name of required) {
     assert.match(missing.stderr, new RegExp("缺少依赖 " + name));
-    await put(`plugins/extra/node_modules/${name}/package.json`, { name, version: "1.0.0" });
+    await put(`plugins/other/extra/node_modules/${name}/package.json`, { name, version: "1.0.0" });
   }
-  const ready = run("check", "--plugin", "extra");
-  assert.equal(ready.status, 0, ready.stderr || ready.stdout);
+  const checked = run("check", "--plugin", "other/extra");
+  const report = checked.stdout + "\n" + checked.stderr;
+  assert.equal(checked.status, 1, report);
+  assert.match(report, /other[/\\]extra[/\\]index\.ts.*TS2322/);
 });

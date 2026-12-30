@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { callAction } from "../../plugins/actions/index.ts";
-import { actionFields, findAction, parseAction, readActions } from "../../plugins/actions/read.ts";
+import { actionFields, findAction, parseAction } from "../../plugins/actions/read.ts";
 import { sourceConsumer } from "./fixtures/source-consumer.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -30,30 +30,29 @@ test("仓库外按包查笔记动作；补上执行器和原函数即可调用�
 });
 
 test("动作只展开自己的字段；按名读外置契约，按声明片段定位模块", async t => {
-  const { file, put } = await projectWorkspace(t);
+  const { put } = await projectWorkspace(t);
   const manifest = await put("jr.yaml", {
     defaultAction: "absent", plugins: { private: "./absent.mjs" },
     exports: { cli: { bad: "$/defs/absent" }, actions: {
-      read: "./parts/actions.json#/read", invalid: { module: "./unused.mjs", schema: { type: "invalid" } },
+      read: "./parts/actions.json#/read", broken: "$/defs/missing",
+      invalid: { module: "./unused.mjs", schema: { type: "invalid" } },
     } },
   });
   await put("parts/actions.json", { read: { module: "./read.mjs", schema: "./input.json", resultSchema: { type: "number" } } });
   await put("parts/input.json", { type: "string" });
   const { declarations, fields } = await actionFields(manifest, undefined, ["defaultAction"]);
   assert.equal(fields.defaultAction, "absent");
+  assert.deepEqual(Object.keys(declarations.actions).sort(), ["broken", "invalid", "read"]);
+  assert.throws(() => findAction(declarations, "broken"), /引用不存在/);
   assert.equal(findAction(declarations, "private"), undefined);
   assert.equal(parseAction(declarations, "private", "plugins").module, "./absent.mjs");
   assert.deepEqual(findAction(declarations, "read")?.schema, { type: "string" });
   assert.equal(parseAction(declarations, "invalid", "exports.actions").name, "invalid");
   assert.throws(() => findAction(declarations, "invalid"), /invalid.*schema.*编译失败/);
-  await assert.rejects(callAction(manifest, "read", "test"), /read.*无法加载模块/);
+  await assert.rejects(callAction(manifest, "read", "test"), /read.*无法加载模块.*read\.mjs/);
   await put("parts/read.mjs", 'export default s => s === "bad" ? s : s.length;');
   assert.equal(await callAction(manifest, "read", "test"), 4);
   await assert.rejects(callAction(manifest, "read", "bad"), /resultSchema/);
-  const mixed = await readActions(file("bad.yaml"), { exports: { actions: { read: "$/defs/missing", ok: "./ok.mjs" } } });
-  assert.deepEqual(Object.keys(mixed.actions), ["read", "ok"]);
-  assert.equal(findAction(mixed, "ok")?.module, "./ok.mjs");
-  assert.throws(() => findAction(mixed, "read"), /引用不存在/);
 });
 
 test("ctx.call 在拿到实参后沿目标槽位补绑；只加载选中的模块，保留回调和只读校验", async t => {
@@ -68,7 +67,7 @@ test("ctx.call 在拿到实参后沿目标槽位补绑；只加载选中的模�
   ].join("\n"));
   const route = { module: "./route.mjs", callbacks: { "/via": { resultSchema: { type: "string" } } } };
   const manifest = (readOnly: boolean) => put("jr.yaml", {
-    exports: { actions: { route, absent: "./missing.mjs", wrong: "./steps.mjs#missing", unused: "./unused.mjs" } },
+    exports: { actions: { route, wrong: "./steps.mjs#missing", unused: "./unused.mjs" } },
     plugins: { take: { module: "./steps.mjs#take", slots: ["/value"] }, step: { module: "./steps.mjs#upper", readOnly },
       other: "./steps.mjs#other" },
   });
@@ -77,7 +76,6 @@ test("ctx.call 在拿到实参后沿目标槽位补绑；只加载选中的模�
   assert.equal(await take(), "HI");
   await assert.rejects(callAction(file, "route", { via: { $other: {} } }), /回调返回.*resultSchema/);
   await assert.rejects(callAction(file, "wrong", null), /未导出函数 missing/);
-  await assert.rejects(callAction(file, "absent", null), /无法加载模块.*missing/);
   await manifest(false);
   await assert.rejects(take(), /只读/);
   assert.equal(await readFile(loaded, "utf8"), "");
@@ -103,10 +101,10 @@ test("不能为同名、跨来源、托管、授权或调度目标加载本地�
   await reject({}, "hosted", /托管/);
   await reject({}, "guarded", /exports\.actions\.guarded\.permissions/);
   await reject({ exports: { actions: { count: { module, scheduler: false } } } }, "route", /exports\.actions\.count\.scheduler/);
-  await reject({ auth: {} }, "count", /auth/);
+  await reject({ auth: {} }, "count", /auth.*本地动作入口不支持/);
   await reject({ limits: { cpu: 1 } }, "count", /limits.*调度器/);
   await reject({ exports: { actions: { count: { module, uses: {} } } } }, "count", /uses.*调度器/);
-  await reject({ schedule: {} }, "count", /schedule/);
+  await reject({ schedule: {} }, "count", /schedule.*本地动作入口不支持/);
   await assert.rejects(readFile(file("loaded")), { code: "ENOENT" });
   assert.equal(await callAction(await put("jr.yaml", { exports: { actions } }), "count", null), 1);
   assert.equal(await readFile(file("loaded"), "utf8"), "yes");

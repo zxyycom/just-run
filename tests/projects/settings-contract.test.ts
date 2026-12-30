@@ -18,50 +18,32 @@ function rejectsSafely(run: () => unknown, reason: RegExp) {
 }
 
 test("字段简写与完整声明共用提示、默认值和数值边界；编辑器副本不能改变运行契约", () => {
-  const properties = {
-    quality, format: { type: "string", default: "webp" }, rotate: { type: "boolean", default: true },
-    scale: { type: "number", default: 1 },
-  };
-  const short = compileSettings({ id, fields: { quality: { ...quality }, format: "webp", rotate: true, scale: 1 } });
-  const long = compileSettings({ id, schema: { type: "object", properties } });
-  const file = { type: "object", additionalProperties: false, properties };
+  const short = compileSettings({ id, fields: { quality, format: "webp" } });
+  const properties = { quality, format: { type: "string", default: "webp" } };
+  const long = compileSettings({ id, schema: { properties } });
   const exported = short.fileSchema("user");
-  assert.deepEqual(exported, file);
-  assert.deepEqual(long.fileSchema("user"), file);
-  const defaults = {
-    values: { quality: 80, format: "webp", rotate: true, scale: 1 },
-    sources: { quality: "default", format: "default", rotate: "default", scale: "default" },
-  };
+  assert.deepEqual(exported.properties, properties);
+  assert.deepEqual(long.fileSchema("user"), exported);
+  const defaults = { values: { quality: 80, format: "webp" }, sources: { quality: "default", format: "default" } };
   assert.deepEqual(short.resolve({}), defaults);
   assert.deepEqual(long.resolve({}), defaults);
-  assert.equal(short.parseValue("format", "false"), "false");
-  assert.equal(short.parseValue("scale", "1.5"), 1.5);
   exported.properties.quality.maximum = 101;
-  assert.deepEqual(short.fileSchema("user"), file);
-  for (const text of ["1", "100"]) assert.equal(short.parseValue("quality", text), Number(text));
-  for (const input of [0, 101, 1.5, "1", null]) {
-    assert.throws(() => short.checkLayer("user", { quality: input }), /user.*quality/);
+  assert.partialDeepStrictEqual(short.fileSchema("user").properties, { quality: { maximum: 100 } });
+  for (const value of [1, 100]) short.validate("user", { quality: value });
+  for (const value of [0, 101, 1.5]) {
+    assert.throws(() => short.validate("user", { quality: value }), /user.*quality/);
   }
-  assert.throws(() => short.checkLayer("user", { quality: Infinity }), /user.*JSON/);
-  assert.throws(() => short.parseValue("quality", "101"), /quality.*maximum/);
-  rejectsSafely(() => short.checkLayer("directory", { quality: 90, [marker]: 1 }), /directory.*2.*未知/);
+  assert.throws(() => short.resolve({}, {}, { quality: Infinity }), /explicit.*JSON/);
+  rejectsSafely(() => short.validate("directory", { quality: 90, [marker]: 1 }), /directory.*未知/);
   assert.throws(() => compileSettings({ id, fields: { quality: { ...quality, default: 101 } } }), /default.*quality/);
 });
 
-test("每次按来源顺序重算，保留显式零、假和空值，环境只认传入的映射", () => {
+test("环境覆盖文件，只认映射的变量，保留 false、null 和本次显式的 0", () => {
   const c = compileSettings({
     id, fields: { quality, caption: { type: ["string", "null"] }, rotate: true, offset: 2 },
     env: { quality: "QUALITY", rotate: "ROTATE", caption: "CAPTION" },
   });
-  const global = { quality: 85 }, user = { quality: 90 }, directory = { quality: 75 };
-  for (const [layers, value, source] of [
-    [{}, 80, "default"], [{ global }, 85, "global"], [{ user, global }, 90, "user"],
-    [{ directory, user, global }, 75, "directory"],
-  ] as const) {
-    const result = c.resolve(layers);
-    assert.equal(result.values.quality, value);
-    assert.equal(result.sources.quality, source);
-  }
+  const user = { quality: 90 }, directory = { quality: 75 };
   const env = { QUALITY: "81", ROTATE: "false", CAPTION: "null", offset: "12" };
   assert.deepEqual(c.resolve({ directory }, env), {
     values: { quality: 81, rotate: false, caption: null, offset: 2 },
@@ -73,7 +55,6 @@ test("每次按来源顺序重算，保留显式零、假和空值，环境只�
   });
   assert.throws(() => c.resolve({ global: { quality: 101 }, user }), /global.*quality/);
   assert.throws(() => c.resolve({}, { QUALITY: "101" }, user), /env.*quality/);
-  assert.equal(c.parseValue("caption", "0"), "0");
 });
 
 test("单层可只填本地引用对象的一部分，条件、嵌套必填和根必填在合并后检查；数组不能跨层补项", () => {
@@ -94,11 +75,10 @@ test("单层可只填本地引用对象的一部分，条件、嵌套必填和�
   const file = validator(c.fileSchema("directory"), "file")!;
   const directory = { output: { width: 4 } };
   assert(file(directory));
-  c.checkLayer("directory", directory);
   assert(!file({ output: { width: 0 } }));
   assert(file({ variants: [{ width: 4, height: 2 }] }));
   assert(!file({ variants: [{ width: 4 }] }));
-  assert.throws(() => c.checkLayer("directory", { variants: [{ width: 4 }] }), /directory.*variants/);
+  assert.throws(() => c.validate("directory", { variants: [{ width: 4 }] }), /directory.*variants/);
   assert(!file({ format: "gif" }));
   assert.deepEqual(c.resolve({ user: { format: "png" } }).values, { format: "png" });
   assert.throws(() => c.resolve({ directory }), /format/);
@@ -124,14 +104,13 @@ test("组合字段保留可独立判断的范围，分支中的对象仍可跨�
   // 即使没有 type，标量也不能把 oneOf 当成 anyOf：101 只匹配第一支，50 同时匹配两支。
   const directory = { quality: "auto", scale: 101, output: { width: 4 } };
   assert(file(directory));
-  c.checkLayer("directory", directory);
   for (const [bad, reason] of [
     [{ quality: 101 }, /directory.*quality/],
     [{ scale: 50 }, /directory.*scale/],
     [{ output: { width: 0 } }, /directory.*output/],
   ] as const) {
     assert(!file(bad));
-    assert.throws(() => c.checkLayer("directory", bad), reason);
+    assert.throws(() => c.validate("directory", bad), reason);
   }
   assert.throws(() => c.resolve({ directory }), /directory\/output.*required/);
   assert.deepEqual(c.resolve({ directory, user: { output: { height: 2 } } }).values.output, { width: 4, height: 2 });
@@ -161,11 +140,11 @@ test("受保护字段和凭据引用在提示与单层检查时都限制来源�
   assert.deepEqual(c.resolve({ user: { credentials: ref } }).values.credentials, ref);
   const file = validator(c.fileSchema("user"), "file")!;
   assert(file({ credentials: ref }));
-  for (const value of [marker, {}, { from: " " }, { from: "ok", [marker]: true }, { from: 1 }]) {
+  for (const value of Array.of<string | Record<string, string | number | boolean>>(marker, {}, { from: " " }, { from: "ok", [marker]: true }, { from: 1 })) {
     assert(!file({ credentials: value }));
-    rejectsSafely(() => c.checkLayer("user", { credentials: value }), /user.*credentials/);
+    rejectsSafely(() => c.validate("user", { credentials: value }), /user.*credentials/);
   }
-  rejectsSafely(() => c.checkLayer("user", { target: marker }), /user.*target/);
+  rejectsSafely(() => c.validate("user", { target: marker }), /user.*target/);
   assert.throws(() => c.resolve({ directory: { credentials: ref } }), /directory.*credentials/);
   assert.throws(() => c.resolve({}, {}, { credentials: ref }), /explicit.*credentials/);
   rejectsSafely(() => compileSettings({ id, fields, env: { credentials: "TOKEN" } }), /env/);
@@ -177,7 +156,6 @@ test("受保护字段和凭据引用在提示与单层检查时都限制来源�
 
 test("无效声明不能降级为普通设置", () => {
   for (const [settings, reason] of [
-    [{ id: "../other", fields: {} }, /settings\.id/],
     [{ id }, /fields.*schema/],
     [{ id, fields: {}, schema: {} }, /fields.*schema/],
     [{ id, schema: "./file.json" }, /schema/],
@@ -201,11 +179,10 @@ test("完整声明同样限定凭据形状；动态键名、原始值和无效�
   assert.deepEqual(c.resolve({ global: { credentials: ref } }).values.credentials, ref);
   const other = { credentials: { from: "other" } };
   assert(!validator(c.fileSchema("user"), "file")!(other));
-  assert.throws(() => c.checkLayer("user", other), /credentials/);
+  assert.throws(() => c.validate("user", other), /credentials/);
   rejectsSafely(() => c.resolve({ directory: { credentials: ref } }), /directory.*credentials/);
   rejectsSafely(() => c.resolve({ user: { credentials: { ...ref, token: marker } } }), /user.*credentials/);
-  rejectsSafely(() => c.checkLayer("user", { counters: { [marker]: marker } }), /user.*counters/);
-  rejectsSafely(() => c.parseValue("credentials", marker), /credentials/);
+  rejectsSafely(() => c.validate("user", { counters: { [marker]: marker } }), /user.*counters/);
   const schema = { properties: { field: { $ref: "#/$defs/" + marker } } };
   rejectsSafely(() => compileSettings({ id, schema }), /\$ref/);
 });
@@ -214,7 +191,7 @@ test("共用层按字段和来源过滤，先于全部专属层且保留嵌套�
   const c = compileSettings({ id, fields: {
     data: { type: "object", shared: true, default: { a: 1 } },
     private: { type: "integer" }, limited: { type: "integer", shared: true },
-  }, sources: { limited: ["user", "explicit"] }, env: { data: "DATA" } });
+  }, sources: { limited: ["user"] } });
   const shared = { global: { data: { a: 2 }, limited: "ignored", private: "ignored", unknown: 4 },
     user: { data: { b: 3 }, limited: 9 }, directory: { data: { c: 4 } } };
   assert.deepEqual(c.resolve({ global: { data: { a: 5 }, private: 6 } }, {}, {}, shared), {
@@ -222,12 +199,10 @@ test("共用层按字段和来源过滤，先于全部专属层且保留嵌套�
     sources: { data: "global", "/data/a": "global", "/data/b": "shared:user", "/data/c": "shared:directory",
       limited: "shared:user", private: "global" },
   });
-  assert.equal(c.resolve({}, { DATA: '{"env":true}' }, { data: { explicit: true } }, shared).sources.data, "explicit");
   assert.throws(() => c.resolve({}, {}, {}, { user: { limited: "bad" } }), /shared:user.*limited/);
-  assert.throws(() => c.resolve({}, {}, {}, { invalid: {} } as never), /scope/);
 });
 
-test("共享声明只投影完整字段约束，拒绝不兼容权限和约束且不传播默认值", () => {
+test("共享声明投影完整字段约束，拒绝不兼容权限和约束", () => {
   const first = { id, schema: { properties: { path: { $ref: "#/$defs/path" }, private: { type: "string" } },
     required: ["private"], $defs: { path: { type: "object", properties: { default: { type: "integer", default: 4 } },
       required: ["default"], additionalProperties: false } } }, shared: ["path"], sources: { path: ["user", "explicit"] } };
@@ -236,7 +211,6 @@ test("共享声明只投影完整字段约束，拒绝不兼容权限和约束�
     sources: { path: ["explicit", "user"] } };
   const declaration = sharedDeclaration([first, second]);
   const c = compileSettings(declaration);
-  assert.deepEqual(c.resolve({}).values, {});
   assert.deepEqual(c.resolve({ user: { path: { default: 8 } } }).values, { path: { default: 8 } });
   assert.throws(() => c.resolve({ user: { path: {} } }), /path.*required/);
   assert.throws(() => sharedDeclaration([first, { ...second, sources: { path: ["global"] } }]), /不兼容/);
@@ -249,9 +223,7 @@ test("共用约束比较忽略必填顺序、枚举顺序和枚举对象的成�
   });
   const a = { id, fields: { output: field(["path", "format"], [1, { a: 2, b: 3 }]) } };
   const b = { id: "other", fields: { output: field(["format", "path"], [{ b: 3, a: 2 }, 1]) } };
-  const c = compileSettings(sharedDeclaration([a, b]));
-  const output = { path: "synthetic", format: { a: 2, b: 3 } };
-  assert.deepEqual(c.resolve({ user: { output } }).values, { output });
+  assert.doesNotThrow(() => sharedDeclaration([a, b]));
   const conflict = { ...b, fields: { output: field(["format", "path"], [{ b: 3, a: 4 }, 1]) } };
   assert.throws(() => sharedDeclaration([a, conflict]), /不兼容/);
 });

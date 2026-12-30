@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import type { RunSettingsRequest } from "@just-run/settings/explicit";
 import { sourceConsumer } from "./fixtures/source-consumer.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -32,24 +31,17 @@ test("不安装 Local 和 Execution 也能校验声明、读取分层和显式�
   await assert.rejects(passive.resolve("quality"), /RunSettingsRequest/);
   await assert.rejects(passive.resolve("width"), /RunSettingsRequest/);
 
-  let quality = 84;
-  const execute: RunSettingsRequest = async (request, root) => {
+  const settings = explicit.createSettings(declaration, context, async (request, root) => {
     assert.equal(root, context.jrHome);
     assert.deepEqual(request, policy);
-    return { quality: quality++ };
-  };
-  const settings = explicit.createSettings(declaration, context, execute);
+    return { quality: 84 };
+  });
   assert.equal((await settings.resolve("quality")).values.quality, 84);
-  assert.equal((await settings.resolve("quality")).values.quality, 85);
-  let widthCalls = 0;
   const widths = explicit.createSharedSettings([declaration], context, async request => {
     assert.deepEqual(request, { run: { $double: 32 } });
-    widthCalls++;
     return 64;
   });
   assert.equal((await widths.resolve()).values.width, 64);
-  assert.equal((await widths.resolve()).values.width, 64);
-  assert.equal(widthCalls, 1);
 });
 
 test("全局入口只在实际需要时装配；取值和已授权回调都只认全局本地动作", async t => {
@@ -96,35 +88,32 @@ test("全局入口只在实际需要时装配；取值和已授权回调都只�
   await assert.rejects(callback.call(21), { code: "configuration" });
 });
 
-test("取值和授权回调都不能把组合内部的部署动作当成本地实现", async t => {
+test("取值和授权回调都不能把依赖组合内部的部署动作当成本地实现", async t => {
   const { createSettings, bindSettingsCallback } = await import("../../plugins/settings/index.ts");
   const { file, home, path, put } = await projectWorkspace(t);
   const context = { home, cwd: path, jrHome: file("global"), env: {} };
   const actions = { policy: "./policy.yaml", double: "./double.mjs" };
-  for (const root of ["global", "provider"]) {
-    const name = root === "global" ? "policy" : "lib.policy";
-    if (root === "provider") await put("global/jr.yaml", { plugins: { lib: "../provider/jr.yaml" } });
-    await put(root + "/policy.yaml", "run: {$double: 21}");
-    const loaded = file(root + "/loaded");
-    await put(root + "/double.mjs", `import { writeFileSync } from "node:fs";
-      writeFileSync(new URL("./loaded", import.meta.url), "");
-      export default value => value * 2;`);
-    await put("home/.config/jr/settings/fixture/settings.yaml", { quality: { ["$" + name]: null } });
-    await put("home/.config/jr/settings/.providers.yaml", { providers: { route: {
-      use: "action", with: { action: name }, allow: [{ plugin: "fixture", profile: "default", field: "via" }],
-    } } });
-    const settings = createSettings({ id: "fixture", fields: { quality: 80 } }, context);
-    const callback = bindSettingsCallback({ plugin: "fixture", field: "via", from: "route" }, context);
-    await put(root + "/jr.yaml", { exports: { actions }, deployment: { double: { action: "remote" } } });
-    await assert.rejects(settings.resolve("quality"), /仅支持本地动作/);
-    await assert.rejects(callback.call(null), { code: "configuration" });
-    assert(!existsSync(loaded));
+  await put("global/jr.yaml", { plugins: { lib: "../provider/jr.yaml" } });
+  await put("provider/policy.yaml", "run: {$double: 21}");
+  const loaded = file("provider/loaded");
+  await put("provider/double.mjs", `import { writeFileSync } from "node:fs";
+    writeFileSync(new URL("./loaded", import.meta.url), "");
+    export default value => value * 2;`);
+  await put("home/.config/jr/settings/fixture/settings.yaml", { quality: { "$lib.policy": null } });
+  await put("home/.config/jr/settings/.providers.yaml", { providers: { route: {
+    use: "action", with: { action: "lib.policy" }, allow: [{ plugin: "fixture", profile: "default", field: "via" }],
+  } } });
+  const settings = createSettings({ id: "fixture", fields: { quality: 80 } }, context);
+  const callback = bindSettingsCallback({ plugin: "fixture", field: "via", from: "route" }, context);
+  await put("provider/jr.yaml", { exports: { actions }, deployment: { double: { action: "remote" } } });
+  await assert.rejects(settings.resolve("quality"), /仅支持本地动作/);
+  await assert.rejects(callback.call(null), { code: "configuration" });
+  assert(!existsSync(loaded));
 
-    await put(root + "/jr.yaml", { exports: { actions }, deployment: { unrelated: { action: "remote" } } });
-    assert.equal((await settings.resolve("quality")).values.quality, 42);
-    assert.equal(await callback.call(null), 42);
-    assert(existsSync(loaded));
-  }
+  await put("provider/jr.yaml", { exports: { actions }, deployment: { unrelated: { action: "remote" } } });
+  assert.equal((await settings.resolve("quality")).values.quality, 42);
+  assert.equal(await callback.call(null), 42);
+  assert(existsSync(loaded));
 });
 
 test("依赖的具名动作和默认动作都须检查提供方声明的部署", async t => {

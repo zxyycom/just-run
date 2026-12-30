@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { openActions } from "../../plugins/runtime/actions.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
@@ -22,7 +22,7 @@ test("并发调用跨过异步边界仍按各自的 JR 版本校验，构建标�
   assert.equal(withRuntime(right, () => withRuntime(undefined, () => currentRuntime(left))), undefined);
 });
 
-test("无 JR 宿主时仍能查询，根清单要求在打开时拒绝，依赖要求在选中时拒绝", async t => {
+test("查询不要求宿主；打开根项目、选中依赖和复用绑定时都检查当前宿主", async t => {
   const { put, file, cleanup } = await projectWorkspace(t);
   const app = await put("app.yaml", {
     version: "0.1.0", runtime: "0.1.0", exports: { actions: { read: "./read.mjs" } },
@@ -40,6 +40,14 @@ test("无 JR 宿主时仍能查询，根清单要求在打开时拒绝，依赖�
   assert(!existsSync(file("loaded")));
   assert.equal(await withRuntime("0.1.0", call), 42);
   assert(existsSync(file("loaded")));
+
+  const changed = { stage: "load", message: /app\.yaml runtime.*0\.1\.0.*0\.2\.0/ };
+  await assert.rejects(withRuntime("0.2.0", call), changed);
+  const root = await withRuntime("0.1.0", () => openActions(app));
+  cleanup.defer(() => root.close());
+  const read = () => root.call("read", null);
+  assert.equal(await withRuntime("0.1.0", read), 42);
+  await assert.rejects(withRuntime("0.2.0", read), changed);
 });
 
 test("中间项目的源码片段可单独挂载，也能与同一依赖的显式转导并用", async t => {
@@ -55,27 +63,23 @@ test("中间项目的源码片段可单独挂载，也能与同一依赖的显�
   await put("lib.yaml", lib);
   await put("book.yaml", { exports: { cli: { show: { call: "./book.mjs#show" }, other: { call: "./book.mjs#other" } } } });
   await put("book.mjs", 'export const show = () => "A", other = () => "B";');
-  const run = async (...args: string[]) => {
-    const result = await invokeCommand(args, file("app.yaml"));
-    assert.equal(result.exitCode, 0, result.stderr);
-    return result.stdout;
-  };
+  const command = (...args: string[]) => invokeCommand(args, file("app.yaml"));
+  const a = { exitCode: 0, stdout: "A", stderr: "" };
   await app("book.other");
-  assert.equal(await run("one"), "A");
-  await assert.rejects(invokeCommand(["both", "second"], file("app.yaml")), /找不到命令.*lib#cli\/book\.other/);
+  assert.deepEqual(await command("one"), a);
+  await assert.rejects(command("both", "second"), /找不到命令.*lib#cli\/book\.other/);
   await put("lib.yaml", { ...lib, exports: { cli: { forward: "book#cli/other" } } });
   await app("forward");
-  assert.equal(await run("both", "first"), "A");
-  assert.equal(await run("both", "second"), "B");
+  assert.deepEqual(await command("both", "first"), a);
+  assert.deepEqual(await command("both", "second"), { exitCode: 0, stdout: "B", stderr: "" });
 });
 
 test("不同入口抛出同一错误对象时，首次加载都不能自动重放初始化", async t => {
-  const { file } = await projectWorkspace(t);
-  await writeFile(file("shared.mjs"), 'export const reason = new Error("not ready");');
+  const { file, put } = await projectWorkspace(t);
+  await put("shared.mjs", 'export const reason = new Error("not ready");');
   for (const name of ["a", "b"]) {
-    const manifest = file(name + ".yaml");
-    await writeFile(manifest, `plugins: {read: ./${name}.mjs}`);
-    await writeFile(file(name + ".mjs"), `import { appendFileSync } from "node:fs";
+    const manifest = await put(name + ".yaml", { plugins: { read: "./" + name + ".mjs" } });
+    await put(name + ".mjs", `import { appendFileSync } from "node:fs";
       import { reason } from "./shared.mjs";
       appendFileSync(new URL("attempts", import.meta.url), "${name}");
       throw reason;`);

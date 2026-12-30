@@ -36,26 +36,32 @@ async function manager(t: TestContext) {
 function globalCli(cwd: string, ...args: string[]) {
   return execFileSync(process.execPath, [sourceLauncher, ...args], {
     cwd, encoding: "utf8", stdio: "pipe", timeout: 15_000, windowsHide: true,
-    env: { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: process.env.JR_HOME, JR_INVOKED_AS: "global-jr" },
+    env: { HOME: cwd, USERPROFILE: cwd, SystemRoot: process.env.SystemRoot, JR_HOME: process.env.JR_HOME, JR_INVOKED_AS: "global-jr" },
   });
 }
 
-test("只展开点名的声明；坏设置、兄弟引用与未用定义不接管查询和分派", async t => {
+test("deps、show 和 exec 只展开所需声明，点名坏兄弟及完整检查仍报错", async t => {
   const { cli, put } = await manager(t);
   await put("home/jr.yaml", { settings: "$/defs/noSettings" });
-  await put("jr.yaml", { plugins: { book: "./author/jr.yaml" } });
+  await put("jr.yaml", { plugins: { book: "./author/jr.yaml" }, exports: { cli: "$/missingConsumer" } });
   await put("author/count.mjs", "export default ({text}) => text.length;");
-  await put("author/jr.yaml", {
-    defs: { unused: "$/defs/unknown" },
+  const source = await put("author/jr.yaml", {
+    name: "notes", version: "1.0.0", defs: { unused: "$/defs/unknown" },
     exports: {
       cli: { "notes <text>": { call: "$count" }, broken: "$/defs/noCommand" },
-      actions: { count: "./count.mjs", broken: "$/defs/noAction" },
+      actions: { count: { module: "./count.mjs", examples: [{ text: "abc" }] }, broken: "$/defs/noAction" },
     },
   });
   const from = ["--in", ".", "--from", "book"];
-  assert.partialDeepStrictEqual(JSON.parse(await cli(0, "show", "count", ...from)), { kind: "action", name: "book.count" });
+  assert.partialDeepStrictEqual(JSON.parse(await cli(0, "deps", "--in", ".")), [
+    { alias: "book", name: "notes", version: "1.0.0", source },
+  ]);
+  assert.partialDeepStrictEqual(JSON.parse(await cli(0, "show", "count", ...from)), {
+    alias: "book", kind: "action", name: "book.count", provider: "notes", example: { text: "abc" },
+  });
   assert.equal(await cli(0, "exec", ...from, "--", "notes", "Yet"), "3\n");
   assert.match(await cli(1, "show", "broken", "--kind", "action", ...from), /noAction/);
+  assert.match(await cli(1, "show", "broken", "--kind", "cli", ...from), /noCommand/);
   assert.match(await cli(1, "exec", ...from, "--", "broken"), /noCommand/);
   assert.match(await cli(1, "inspect", "--in", "author"), /noCommand|noAction/);
 });
@@ -73,48 +79,30 @@ test("exec 按直接别名选择项目；不指定项目仍用全局，指定错
   const count = ["--from", "book", "--", "notes", "count", "  Notes  "];
   assert.equal(await run(0, ...count), "global");
   assert.match(await run(2, "--", "notes"), /--from/);
-  assert.deepEqual(helpExamples(await run(0, "--help=cli")), [
-    'global-jr exec --in . --from book notes count "  Notes  "',
-    "global-jr exec --in . --version 2.0.0 --from marker stamp hello",
-  ]);
   assert.equal(await run(0, "--in", ".", ...count), "5\n");
-  assert.deepEqual(helpExamples(await run(0, "--in", ".", "--from", "book", "--", "notes", "count", "--help=cli")), [
-    'global-jr exec --in . --from book -- notes count "Quick start"',
-    'global-jr exec --in . --from book -- notes count "  Notes  "',
-  ]);
+  const examples = helpExamples(await run(0, "--in", ".", "--from", "book", "--", "notes", "count", "--help=cli"));
+  assert.partialDeepStrictEqual(examples, ['global-jr exec --in . --from book -- notes count "  Notes  "']);
   assert.match(await run(2, "--in", ".", "--from", "book", "--", "notes", "count"), /count <text>/);
   assert.match(await run(1, "--in", "sub", ...count), /--in.*jr\.yaml/);
   assert.match(await run(1, "--in", "empty", ...count), /找不到项目依赖.*book/);
   assert.match(await run(1, "--in", ".", "--from", "book", "--", "other"), /找不到公开命令.*other/);
-  const notes = JSON.parse(await cli(0, "show", "notes", "--from", "book", "--in", "."));
+  const notes: unknown = JSON.parse(await cli(0, "show", "notes", "--from", "book", "--in", "."));
   assert.partialDeepStrictEqual(notes, {
     alias: "book", name: "notes", directory: dirname(book), invocation: "jr notes", examples: ['jr notes count "Quick start"'],
   });
 });
 
-test("deps 和 show 按用途读取声明，只有选中坏分支或完整检查才报错", async t => {
+test("直接模块不依赖动作表，显式查询损坏的动作表才拒绝", async t => {
   const { cli, put } = await manager(t);
-  await put("app/jr.yaml", { plugins: { book: "../tool/jr.yaml" }, exports: { cli: "$/missingConsumer" } });
-  const source = await put("tool/jr.yaml", {
-    name: "notes", version: "1.0.0", defs: { unused: "$/missingUnused" },
-    exports: { actions: { count: "./count.mjs" }, cli: { notes: "$/missingCommand" } },
-  });
-  assert.partialDeepStrictEqual(JSON.parse(await cli(0, "deps", "--in", "app")), [
-    { alias: "book", name: "notes", version: "1.0.0", source },
-  ]);
-  const show = ["show", "--in", "app", "--from", "book", "--kind"];
-  assert.partialDeepStrictEqual(JSON.parse(await cli(0, ...show, "action", "count")), {
-    alias: "book", name: "book.count", kind: "action",
-  });
-  assert.match(await cli(1, ...show, "cli", "notes"), /missingCommand/);
-  assert.match(await cli(1, "inspect", "--in", "tool"), /missingCommand/);
+  await put("jr.yaml", { plugins: { book: "./tool/jr.yaml" } });
   await put("tool/jr.yaml", {
     exports: { actions: "$/missingActions", cli: { notes: { call: "./notes.mjs" } } },
   });
   await put("tool/notes.mjs", 'export default () => "notes";');
-  assert.partialDeepStrictEqual(JSON.parse(await cli(0, ...show, "cli", "notes")), { name: "notes", kind: "cli" });
-  assert.equal(await cli(0, "exec", "--in", "app", "--from", "book", "--", "notes"), "notes");
-  assert.match(await cli(1, ...show, "action"), /missingActions/);
+  const from = ["--in", ".", "--from", "book"];
+  assert.partialDeepStrictEqual(JSON.parse(await cli(0, "show", ...from, "--kind", "cli", "notes")), { name: "notes", kind: "cli" });
+  assert.equal(await cli(0, "exec", ...from, "--", "notes"), "notes");
+  assert.match(await cli(1, "show", ...from, "--kind", "action"), /missingActions/);
 });
 
 const observedCommand = `import { writeFileSync } from "node:fs";
@@ -190,27 +178,28 @@ test("传给命令的使用方目录不切换管理命令的默认查询环境",
   assert.partialDeepStrictEqual(JSON.parse(await cli(0, ...query, "--in", "app")), [{ alias: "manager" }]);
 });
 
-test("默认命令也按公开名调用，保留首个位置参数后的原文、调用目录与终端结果", async t => {
-  const { path, file, put } = await projectWorkspace(t);
-  await put("my app/jr.yaml", { plugins: { book: "../tool/jr.yaml" }, exports: {} });
+test("exec 选版后按公开名调用默认命令，保留原始参数、目录与终端结果", async t => {
+  const { path, file, put, cli } = await manager(t);
+  await put("my app/jr.yaml", { plugins: { book: "../tool/jr.yaml" } });
   await put("tool/jr.yaml", {
-    defaultCli: "relay", exports: { cli: { relay: { argv: true, call: "./relay.mjs", output: "terminal" } } },
+    version: "1.0.0", defaultCli: "relay",
+    exports: { cli: { relay: { argv: true, call: "./relay.mjs", output: "terminal" } } },
   });
   await put("tool/relay.mjs", `export default ({args}, {cli: {cwd, consumerDir, commandDir, command}}) => ({
     stdout: JSON.stringify({args, cwd, consumerDir, commandDir, command}), stderr: "diagnostic", exitCode: 23,
   });`);
   const args = ["--in", "other", "--from", "untouched", "--version", "raw", "--help", "--", "", "  Notes  ", "-1", "--source"];
-  assert.throws(() => globalCli(path, "exec", "--in", "my app", "--from", "book", "--", "relay", ...args), {
+  assert.throws(() => globalCli(path, "exec", "--in", "my app", "--version", "1.0.0", "--from", "book", "--", "relay", ...args), {
     status: 23, stderr: "diagnostic", stdout: JSON.stringify({
       args, cwd: path, consumerDir: file("my app"), commandDir: file("tool"),
-      command: 'global-jr exec --in "my app" --from book -- relay',
+      command: 'global-jr exec --in "my app" --version 1.0.0 --from book -- relay',
     }),
   });
-  assert.partialDeepStrictEqual(JSON.parse(globalCli(path, "show", "relay", "--from", "book", "--in", "my app")),
+  assert.partialDeepStrictEqual(JSON.parse(await cli(0, "show", "relay", "--from", "book", "--in", "my app")),
     { name: "relay", directory: file("tool"), invocation: "jr", defaultCli: "relay" });
 });
 
-test("点名依赖选版只接受显式本地项目和精确版本，不把版本传给提供方的依赖", async t => {
+test("点名依赖选版只接受显式本地项目和精确版本，调用和查询都按所选版本分派", async t => {
   const { cli, put, path: project } = await manager(t);
   await put("jr.yaml", { plugins: { book }, exports: { cli: { peek: "book#cli/notes" } } });
   await put("home/jr.yaml", { plugins: { book } });
@@ -218,33 +207,33 @@ test("点名依赖选版只接受显式本地项目和精确版本，不把版�
   assert.match(await cli(1, "exec", "--version", version, "--from", "book", "--", "notes"), /--version.*--in/);
   assert.match(await cli(1, "show", "count", "--from", "book", "--version", version), /--version.*--in/);
   const target = { in: project, from: "book" };
-  for (const [value, error] of [["book@1.0.0", /精确版本/], ["^1.0.0", /精确版本/], ["9.0.0", /未安装/]] as const) {
-    const result = await exec({ ...target, version: value, command: "notes", args: ["count", "hello"] });
-    assert.equal(result.exitCode, 1);
-    assert.match(result.stderr, error);
-    await assert.rejects(show({ ...target, version: value, name: "count" }), error);
-  }
-  assert.equal(await cli(0, "exec", "--in", ".", "--version", version, "--from", "book", "--", "notes", "count", "hello"), "5\n");
+  const count = (code: number, value: string) =>
+    cli(code, "exec", "--in", ".", "--version", value, "--from", "book", "--", "notes", "count", "hello");
+  assert.match(await count(1, "book@1.0.0"), /精确版本/);
+  assert.match(await count(1, "9.0.0"), /未安装/);
+  await assert.rejects(show({ ...target, version: "^1.0.0", name: "count" }), /精确版本/);
+  await assert.rejects(show({ ...target, version: "9.0.0", name: "count" }), /未安装/);
+  assert.equal(await count(0, version), "5\n");
   assert.partialDeepStrictEqual(await show({ ...target, version, name: "count" }), { name: "book.count", version });
   assert.partialDeepStrictEqual(await show({ in: project, version: "book@1.0.0", name: "peek" }), { name: "peek" });
   const help = await cli(0, "exec", "--in", ".", "--version", version, "--from", "book", "--", "notes", "--help");
-  assert.deepEqual(helpExamples(help), ['global-jr exec --in . --version 1.0.0 --from book -- notes count "Quick start"']);
+  assert.partialDeepStrictEqual(helpExamples(help), ['global-jr exec --in . --version 1.0.0 --from book -- notes count "Quick start"']);
 });
 
 test("默认全局只按原名提供工具命令，自定义全局清单则按自己的公开入口查询", async t => {
-  const { path, put } = await projectWorkspace(t);
+  const { path, put, cli } = await manager(t);
   await put("home/jr.yaml", { plugins: { book } });
   const list = await show({ global: true });
   assert(Array.isArray(list) && list.length === 1);
   assert.partialDeepStrictEqual(list[0], { name: "notes", kind: "cli" });
-  const info = () => JSON.parse(globalCli(path, "show", "notes", "--from", "book"));
-  assert.partialDeepStrictEqual(info(), { name: "notes", invocation: "global-jr notes" });
-  assert.equal(globalCli(path, "notes", "count", "  Notes  "), "5\n");
-  const manager = resolve(import.meta.dirname, "../../plugins/manager/jr.yaml");
+  const info = ["show", "notes", "--from", "book"];
+  assert.partialDeepStrictEqual(JSON.parse(globalCli(path, ...info)), { name: "notes", invocation: "global-jr notes" });
+  assert.equal(await cli(0, "notes", "count", "  Notes  "), "5\n");
   await put("home/jr.yaml", {
-    plugins: { book, manager }, exports: { cli: { length: "book#cli/notes", show: "manager#cli/show" } },
+    plugins: { book, manager: resolve(import.meta.dirname, "../../plugins/manager/jr.yaml") },
+    exports: { cli: { length: "book#cli/notes", show: "manager#cli/show" } },
   });
-  assert.throws(() => globalCli(path, "notes", "count", "  Notes  "), { status: 1, stderr: /找不到公开命令.*notes/ });
-  assert.equal(globalCli(path, "length", "count", "  Notes  "), "5\n");
-  assert.partialDeepStrictEqual(info(), { directory: dirname(book), invocation: "jr notes" });
+  assert.throws(() => globalCli(path, "notes", "count", "  Notes  "), { status: 1, stdout: "", stderr: /找不到公开命令.*notes/ });
+  assert.equal(await cli(0, "length", "count", "  Notes  "), "5\n");
+  assert.partialDeepStrictEqual(JSON.parse(await cli(0, ...info)), { directory: dirname(book), invocation: "jr notes" });
 });

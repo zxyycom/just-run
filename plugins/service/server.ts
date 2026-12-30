@@ -4,7 +4,7 @@ import { appendFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { createBlobs } from "./state/blobs.ts";
+import { createBlobs, MissingBlob } from "./state/blobs.ts";
 import { endpoint, localCredentials, tokenFrom } from "./client.ts";
 import { executionControl, validId } from "./host/control.ts";
 import { queueVersion } from "./host/queue.ts";
@@ -269,9 +269,17 @@ export async function serve(configPath: string, launch?: Launch) {
         return;
       }
       if (method === "GET") {
-        const source = await blobs.get(digest);
-        res.writeHead(200, { "Content-Type": "application/octet-stream" });
-        await pipeline(source, res);
+        const source = await blobs.get(digest).catch((error: unknown) => {
+          if (error instanceof MissingBlob) fail(404, error.message);
+          throw error;
+        });
+        try {
+          res.writeHead(200, { "Content-Type": "application/octet-stream" });
+          await pipeline(source, res);
+        } finally {
+          // 校验期间客户端可能已断开，pipeline 未必接管了下载流。
+          source.destroy();
+        }
         return;
       }
     }

@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fingerprint } from "@just-run/paths/fingerprint";
 
+export class MissingBlob extends Error {}
+
 function normalize(digest: string): string {
   if (typeof digest !== "string" || !/^[0-9a-f]{64}$/i.test(digest)) {
     throw new Error("SHA-256 摘要必须是 64 位十六进制字符串");
@@ -23,7 +25,7 @@ export function createBlobs(directory: string) {
     const path = join(root, sha256);
     let file: FileHandle;
     try {
-      if (!(await lstat(path)).isFile()) return;
+      if (!(await lstat(path)).isFile()) throw new Error(sha256 + "：附件存储目标不是普通文件");
       file = await open(path, "r");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -49,8 +51,13 @@ export function createBlobs(directory: string) {
   async function get(digest: string): Promise<Readable> {
     const sha256 = normalize(digest);
     const file = await verified(sha256);
-    if (!file) throw new Error(sha256 + "：文件缺失或损坏，请按原摘要补件");
-    return file.createReadStream({ start: 0 });
+    if (!file) throw new MissingBlob(sha256 + "：文件缺失或损坏，请按原摘要补件");
+    try {
+      return file.createReadStream({ start: 0 });
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
   }
 
   async function receive(sha256: string, source: AsyncIterable<Uint8Array>, copy?: FileHandle) {

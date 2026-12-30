@@ -12,7 +12,7 @@
 
 已有 `jr` 和 `global-jr` 时，运行 `global-jr check`。若返回 `readme`，可直接[试用笔记工具](#试用笔记工具)。
 
-项目已安装普通包、只有单文件或源码时，先[选择启动方式](docs/composition/tools.md#运行-jr)。想让同一个 `jr` 按项目选版，或切换、回退默认版，见[受管入口](plugins/launcher/docs/managed.md)。
+项目已安装普通包、只有单文件或源码时，先[选择启动方式](docs/composition/tools.md#运行-jr)。下面的安装包运行固定版本。要让同一个 `jr` 按项目选版，或切换、回退默认版，需另备[受管入口](plugins/launcher/docs/managed.md)。
 
 首次安装需要 **Node.js 24.18 或更新版**。从[发行页](https://github.com/zxyycom/just-run/releases)下载 `just-run.install.mjs` 和同版 `SHA256SUMS.txt`，核对安装包的 SHA-256。
 

@@ -41,13 +41,11 @@ JR 主线维护的[每个核心插件](../records/decisions/261227-describe-ever
 
 ## 审阅长度与阅读路径
 
-用[角色试用](../testing/strategy.md#角色试用)观察读者从哪里找到下一步。维护者另按[安装检查](#核对安装结果)复跑文档中的操作，核对随版材料和示例结果。
-
 运行 `bun run docs` 查看全仓概况。[仓库脚本](../../scripts/docs.ts)给出结构提示，断链和锚点由 [`bun run gate`](../testing/strategy.md#选择检查) 检查。
 
 1. **看入口**。与[核心插件说明](#核对核心插件说明)不同，阅读入口也统计扩展。有 `jr.yaml` 时按 [Declarations](../../plugins/declarations/README.md#阅读入口) 定位，只有包清单时从包根 README 开始。缺失时检查文件，无法确认时核对制品的文档映射。
-2. **走路径**。从[文档导航](../document-navigation.md)按任务走一遍。用 `bun run docs --project plugins/service` 检查 Service 包内专题是否可达。
-   从嵌套包自己的入口检查，另跑 `bun run docs --project plugins/service/remote`。
+2. **走路径**。按[文档导航](../document-navigation.md)查找目标，需验证读者能否自行找到时做[角色试用](../testing/strategy.md#角色试用)。
+   用 `bun run docs --project plugins/service` 查专题可达性；嵌套包另跑 `bun run docs --project plugins/service/remote`。
 3. **看篇幅**。按现行说明、项目记录和配套资源分别看长页。`_resources/` 中的清单模板不产生阅读入口，其中的 Markdown 仍要从正文可达。篇幅异常时先检查是否重复、是否混入其他任务。
 
 用 `bun run docs README.md plugins/README.md` 定位具体段落。[审阅结果的计算方式](../../plugins/extensions/document-review/README.md#读取结果)由插件说明。

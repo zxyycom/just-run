@@ -14,7 +14,7 @@
 - **已有普通包、单文件或源码**：按手里的文件[选择启动方式](docs/composition/tools.md#运行-jr)。
 - **按项目选版、切换或回退默认版**：使用独立的[受管入口](plugins/launcher/docs/managed.md#找到部署)。
 
-**首次安装固定版本**需要 Node.js 24.18 或更新版。从[发行页](https://github.com/zxyycom/just-run/releases)下载 `just-run.install.mjs` 和同版 `SHA256SUMS.txt`，核对安装包的 SHA-256。
+**首次安装固定版本**：准备 Node.js 24.18 或更新版。从[发行页](https://github.com/zxyycom/just-run/releases)下载 `just-run.install.mjs` 和同版 `SHA256SUMS.txt`，核对安装包的 SHA-256。
 
 把安装包放在项目外的新目录，在该目录执行：
 

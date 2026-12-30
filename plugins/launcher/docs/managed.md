@@ -4,11 +4,12 @@
 
 ## 找到部署
 
-按项目选版需要包含 `bin/jr-admin` 的独立部署目录。已有部署时，确认它的绝对路径；自行制备时，按[部署受管入口](../../../docs/development/build.md#部署受管入口)从源码构建。
+按项目选版需要独立部署。使用 Node.js 24.18+ 和可信的 PATH。部署根与项目、`JR_HOME` 分开，只有受信用户能写入。
 
-发行安装器和 ZIP 提供固定版本。直接运行单文件、[普通包](../../../docs/composition/tools.md#使用项目安装的-jr)或源码时，宿主也固定。下文的受管参数只适用于部署目录里的入口。
+- **已有部署**：确认包含 `bin/jr-admin` 的部署目录，按下例查可用版本。
+- **只有固定版本**：发行安装器、ZIP、单文件、[普通包](../../../docs/composition/tools.md#使用项目安装的-jr)和直接运行的源码都使用固定宿主。要用受管参数，先取得部署路径，或[从源码制备部署](../../../docs/development/build.md#部署受管入口)。
 
-使用 Node.js 24.18+ 和可信的 PATH。部署根与项目、`JR_HOME` 分开，只有受信用户能写入。下例用 Bash，把 `deploy` 换成部署的绝对路径，后续都用这三个入口：
+下例用 Bash，把 `deploy` 换成部署的绝对路径。后续命令沿用这三个入口：
 
 ```bash
 deploy=/absolute/path/to/managed
@@ -20,7 +21,7 @@ global="$deploy/bin/global-jr"
 
 确认 `dir` 指向目标部署。`errors` 有内容时先[核查现场](#中断和重备)。`hosts` 只列已加入的安装：
 
-- **已有安装**：在 `ok: true` 的条目中查 `version`。核对集合修订 `revision`、默认身份 `pointer.id` 和引用修订 `pointer.revision`，再[验证选版](#从项目子目录核对选版)。
+- **已有安装**：在 `ok: true` 的条目中查 `version`。所需版本齐备时[验证选版](#从项目子目录核对选版)，缺少版本时[增加可选安装](#增加可选安装)。
 - **空白部署**：先[准备候选](#准备候选)，再[确认加入并设置初始默认版](#预览并加入)。
 
 用 `"$admin" --help` 看命令列表，或用 `"$admin" add --help` 查单个命令。
@@ -55,23 +56,9 @@ global="$deploy/bin/global-jr"
 
 ### 用两个项目试选版
 
-假设已加入 `0.2.0` 和 `0.3.0` 各一份。把 `notes` 设为[笔记示例](../../../examples/command-tree/README.md)的绝对路径，在工作区外的新目录运行。用上文的 `jr` 和 `lab`，在同一终端执行：
+按[笔记项目演练](../../../examples/command-tree/README.md#切换项目时核对-jr-版本)准备两个无锁项目。分别进入项目子目录，用同一个受管入口核对 `reason: range` 和各自的 `host.version`。
 
-```bash
-for version in 0.2.0 0.3.0; do
-  mkdir "$version" || break
-  cp -R "$notes/." "$version/" || break
-  printf '{"dependencies":{"just-run":"%s"}}\n' "$version" > "$version/package.json" || break
-  mkdir "$version/sub" || break
-  (
-    cd "$version/sub" || exit 1
-    "$jr" --jr-home "$lab" --jr-explain || exit 1
-    "$jr" --jr-home "$lab" notes count "Quick start"
-  ) || break
-done
-```
-
-两个项目都没有锁，`reason` 应为 `range`。核对 `host.version` 分别为 `0.2.0`、`0.3.0`，两次计数都是 `11`。切换默认版后，回到两个子目录重复最后两条命令，项目选版应保持不变。
+两次计数相同，无法据此区分宿主。切换默认版后重查，两个项目仍应各自选中声明的版本。
 
 ## 准备候选
 
@@ -127,7 +114,7 @@ done
 
 ### 增加可选安装
 
-重新准备、试用，把 `candidate` 换成新身份。去掉 `--initial`，先运行第一条，审阅后用新 `token` 执行第二条。
+已有默认版时，[准备并试用候选](#准备候选)，把 `candidate` 换成新身份。按[预览与确认规则](#预览并加入)设置 `project` 和 `root`，先运行第一条，审阅后用新 `token` 执行第二条。
 
 ```bash
 "$admin" add "$candidate" --project "$project" --home "$root"
@@ -161,6 +148,8 @@ jr-try --jr-explain
 
 - 下次调用时，受管 `global-jr`、按 `default` 选版的 `jr` 和显式跟随的短命令使用新默认版。
 - 按锁、范围或显式指定的宿主不变。固定链接和发行直链仍指向原入口。
+
+用 `"$admin" status` 记下集合修订 `revision`、默认身份 `pointer.id` 和引用修订 `pointer.revision`。
 
 把 `candidate` 设为已加入的目标身份，`project` 和 `root` 分别指向要检查的项目和 Home。按[预览与确认规则](#预览并加入)逐条执行，每组第一条只读。
 

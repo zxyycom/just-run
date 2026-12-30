@@ -3,7 +3,9 @@
 [准备 `jr` 和 `global-jr`](../../docs/composition/tools.md#运行-jr)。在空工作目录下新建 `examples/`，把本版的 `examples/command-tree/` 整个目录复制进去。
 确认副本的 `examples/command-tree/` 内有[清单](jr.yaml)、[实现](text.mjs)和[请求](count.yaml)。预览也会加载模块，只用受信副本。
 
-在笔记副本里可以[查命令](#查看清单与命令帮助)或[批量统计标题](#批量统计标题)。要试跨项目调用，直接从[编辑器和书目工具](#把新写的一步留给别人)开始。只用 Node 解析参数时，按 [CLI 插件说明](../../plugins/cli/README.md)准备它自己的示例。
+在笔记副本里可以[查命令](#查看清单与命令帮助)、[批量统计标题](#批量统计标题)，或[从编辑器和书目工具调用](#把新写的一步留给别人)。已有受管部署时，可另开目录[核对 JR 版本](#切换项目时核对-jr-版本)。
+
+只用 Node 解析参数时，按 [CLI 插件说明](../../plugins/cli/README.md)准备它自己的示例。
 
 ## 查看清单与命令帮助
 
@@ -130,3 +132,31 @@ global-jr exec --in . --from editor -- length count "  Notes  "
 
 - 查询 `global-jr show book.count --from editor --in .` 或调用 `$editor.book.count` 都应失败。
 - 在最后一条命令中把 `length` 换成 `book.notes`，也会报找不到公开命令。
+
+## 切换项目时核对 JR 版本
+
+这项演练独立运行。用 Bash 在工作区外的新空目录操作。按[找到部署](../../plugins/launcher/docs/managed.md#找到部署)设置变量 `jr`，把 `notes` 设为含本页和 `jr.yaml` 的示例目录绝对路径。
+
+从部署中选两个不同的稳定版本，每版只有一份安装且核验通过。用实际版本号替换下面的 `0.2.0` 和 `0.3.0`。示例会创建独立的 Home 和两份项目副本。
+
+```bash
+notes=/absolute/path/to/examples/command-tree
+(
+  set -eu
+  lab="$PWD/home"
+  mkdir "$lab"
+  for version in 0.2.0 0.3.0; do
+    mkdir "$version"
+    cp "$notes/jr.yaml" "$notes/text.mjs" "$notes/count.yaml" "$version/"
+    printf '{"dependencies":{"just-run":"%s"}}\n' "$version" > "$version/package.json"
+    mkdir "$version/sub"
+    (
+      cd "$version/sub"
+      "$jr" --jr-home "$lab" --jr-explain
+      "$jr" --jr-home "$lab" notes count "Quick start"
+    )
+  done
+)
+```
+
+两个项目都应返回 `11`。对照[选版依据](../../plugins/launcher/docs/managed.md#从项目子目录核对选版)，分别核对 `host.version` 是否与目录名一致。

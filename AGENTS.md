@@ -25,7 +25,7 @@
 
 仓库脚本用 `bun run <脚本名>`。日常用 `bun run gate` 按变更选测，按[测试策略](docs/testing/strategy.md#选择检查)核对实际范围并补验遗漏的领域。
 
-从[测试策略](docs/testing/strategy.md)选择验证方法。检验使用者能否自行找到下一步时，用[角色试用](docs/testing/strategy.md#角色试用)。安装、服务与恢复验证遵守[隔离与证据](docs/testing/strategy.md#隔离与证据)。
+验证使用者能否自行找到下一步时，用[角色试用](docs/testing/strategy.md#角色试用)。安装、服务与恢复验证遵守[隔离与证据](docs/testing/strategy.md#隔离与证据)。
 
 ## 项目知识维护
 

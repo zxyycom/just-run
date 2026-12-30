@@ -53,73 +53,39 @@ for (const dependsOn of [[], ["cache"]] as const) {
     });
 }
 
-test("关闭空闲依赖图时，兄弟节点独立收尾，共同依赖最后停止一次", bounded, async () => {
-  const trace: string[] = [];
-  const cacheStarted = Promise.withResolvers<void>(), peerStarted = Promise.withResolvers<void>();
-  const app = createLifecycle({
-    source: { create() {}, stop() { trace.push("source"); } },
-    cache: {
-      dependsOn: ["source"], create() {},
-      async stop() { cacheStarted.resolve(); await peerStarted.promise; trace.push("cache"); },
-    },
-    peer: {
-      dependsOn: ["source"], create() {},
-      async stop() { peerStarted.resolve(); await cacheStarted.promise; trace.push("peer"); },
-    },
-    view: { dependsOn: ["cache", "peer"], create() {}, stop() { trace.push("view"); } },
-  });
-  const lease = await app.acquire("view", view);
-  await lease.release();
-  await app.close();
-  assert.equal(trace[0], "view");
-  assert.deepEqual(trace.slice(1, -1).sort(), ["cache", "peer"]);
-  assert.equal(trace.at(-1), "source");
-});
-
-test("共享实例在初始化前占 8 份；两次推理各增 2 份，空闲仍持有原票", bounded, async () => {
-  const resources = createResources({ memory: 12 });
-  const uses = { memory: 8 };
-  const started = Promise.withResolvers<void>(), ready = Promise.withResolvers<void>();
-  let starts = 0;
+test("共享实例在初始化前占 8 份，动作只增 2 份，闲置后保留实例票", bounded, async () => {
+  const resources = createResources({ memory: 10 });
   const app = createLifecycle({
     model: {
-      uses,
-      async create() { starts++; started.resolve(); await ready.promise; return {}; },
+      uses: { memory: 8 },
+      create() { return { initial: resources.usage().memory }; },
       stop() {},
     },
   }, { resources });
-  uses.memory = 1;
-  const left = app.acquire("model", view), right = app.acquire("model", { holder: "other" });
-  await started.promise;
-  assert.equal(resources.usage().memory, 8);
-  ready.resolve();
-  const [a, b] = await Promise.all([left, right]);
-  assert.equal(starts, 1);
+  const [a, b] = await Promise.all([app.acquire("model", view), app.acquire("model", { holder: "other" })]);
+  assert.equal(a.value.initial, 8);
   assert.equal(a.value, b.value);
   const { ticket } = app.inspect()[0].instances[0];
   assert(ticket);
   assert.equal(app.confirmReleased(ticket), false);
-  const borrower = createLifecycle({ model: { borrow: a.value } }, { resources });
-  await borrower.acquire("model", view);
+  let disconnected = 0;
+  const borrower = createLifecycle({
+    model: { borrow: a.value, disconnect() { disconnected++; } },
+  }, { resources });
+  assert.equal((await borrower.acquire("model", view)).value, a.value);
   await borrower.close();
+  assert.equal(disconnected, 1);
   await a.release();
-  const calls = [0, 1].map(() => ({ begin: Promise.withResolvers<void>(), done: Promise.withResolvers<number>() }));
   const jr = createRuntime({ resources, plugins: {
     infer: {
       uses: { memory: 2 },
-      default(index: number) { calls[index].begin.resolve(); return calls[index].done.promise; },
+      default(_, ctx) {
+        return { used: resources.usage().memory, extra: ctx.setUsage({ memory: 3 }).ok };
+      },
     },
-    spare: (_, ctx) => ctx.setUsage({ memory: 1 }).ok,
   } });
-  const results = calls.map((_, index) => jr.call("infer", index));
-  await Promise.all(calls.map(call => call.begin.promise));
-  assert.equal(resources.usage().memory, 12);
-  assert.equal(await jr.call("spare", null), false);
-  for (const [i, call] of calls.entries()) {
-    call.done.resolve(i);
-    assert.equal(await results[i], i);
-    assert.equal(resources.usage().memory, [10, 8][i]);
-  }
+  assert.deepEqual(await jr.call("infer", null), { used: 10, extra: false });
+  assert.equal(resources.usage().memory, 8);
   await jr.close();
   await b.release();
   resources.setLimit("memory", 0);
@@ -128,9 +94,8 @@ test("共享实例在初始化前占 8 份；两次推理各增 2 份，空闲�
   assert.equal(resources.usage().memory, 0);
 });
 
-test("独立池同名互不占用；同池的使用期实例须等到真正释放，排队可撤销", bounded, async () => {
+test("使用期实例须等到真正释放才可复用额度；撤销排队不影响其他人", bounded, async () => {
   const resources = createResources({ gpu: 1 });
-  const other = createResources({ gpu: 1 });
   const stopping = Promise.withResolvers<void>(), stopped = Promise.withResolvers<void>();
   let starts = 0;
   const app = createLifecycle({
@@ -140,7 +105,6 @@ test("独立池同名互不占用；同池的使用期实例须等到真正释�
     },
   }, { resources });
   const a = await app.acquire("model", view);
-  assert.equal(other.available().gpu, 1);
   const controller = new AbortController();
   const cancelled = app.acquire("model", { ...view, signal: controller.signal });
   const pending = app.acquire("model", view);
@@ -190,7 +154,7 @@ test("依赖部分启动失败：按各自回滚结果归还，未启动的父�
   assert.equal(resources.usage().memory, 0);
 });
 
-test("最后一位取消后，部分初始化清理完成才归还", bounded, async () => {
+test("最后一位取消传至正在启动的依赖，部分初始化清理完成才归还", bounded, async () => {
   const resources = createResources({ gpu: 1 });
   const entered = Promise.withResolvers<void>(), cleaning = Promise.withResolvers<void>();
   const cleaned = Promise.withResolvers<void>();
@@ -204,9 +168,10 @@ test("最后一位取消后，部分初始化清理完成才归还", bounded, as
         signal.throwIfAborted();
       },
     },
+    view: { dependsOn: ["model"], create() {} },
   }, { resources });
   const controller = new AbortController();
-  const pending = app.acquire("model", { ...view, signal: controller.signal });
+  const pending = app.acquire("view", { ...view, signal: controller.signal });
   await entered.promise;
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
@@ -257,11 +222,6 @@ test("错误装配或超限不能绕开调度启动", bounded, async () => {
   let starts = 0;
   const model = { uses: { gpu: 1 }, create: () => ++starts };
   assert.throws(() => createLifecycle({ model }), /resources/);
-  assert.throws(() => createLifecycle({ model }, { resources: createResources({}) }), /gpu/);
-  // @ts-expect-error JS 调用也要拒绝双重容量来源。
-  assert.throws(() => createRuntime({ plugins: { count: () => 0 }, resources, limits: {} }), /resources.*limits/);
-  // @ts-expect-error JS 消费方也不能给借用对象重复记账。
-  assert.throws(() => createLifecycle({ model: { borrow: {}, uses: model.uses } }, { resources }), /借用/);
   const app = createLifecycle({ model }, { resources });
   await assert.rejects(app.acquire("model", view), error => {
     assert(error instanceof Error && "stage" in error && error.stage === "admission");

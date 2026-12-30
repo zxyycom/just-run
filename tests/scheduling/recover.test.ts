@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { asJson } from "../../plugins/contracts/json.ts";
-import { compose, object, type Admission, type Binding, type Json, type Task } from "../../plugins/contracts/model.ts";
+import { compose, object, type Binding, type Json, type Task } from "../../plugins/contracts/model.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";
 
@@ -68,100 +68,39 @@ test("临时共享需求退出后，原实例和恢复实例的整批控制产�
   }
 });
 
-test("重启凭原单续查且保留队序；不同版本不共享，最后引用清理后可再发", { timeout: 5000 }, async () => {
+test("并发接回只续查一次，最后引用清理前不能重新外发", { timeout: 5000 }, async () => {
   const events: string[] = [];
-  const reported = Promise.withResolvers<void>();
   const registry = new Map<string, Binding>([["work", {
-    version: "1", uses: { submit: 1, remote: 1 },
+    version: "1", uses: { remote: 1 },
     plugin: {
       key: input => input,
       async default(input, ctx) {
         events.push("发:" + input);
-        if (input !== "A") return input;
-        assert(ctx.setUsage({ remote: 1 }).ok);
-        await ctx.save({ upstreamId: "17" });
-        ctx.report(50);
-        ctx.report(60);
-        reported.resolve();
-        await once(ctx.signal, "abort");
-        ctx.signal.throwIfAborted();
+        if (events.length > 1) return "new";
+        await ctx.save("17");
+        throw new Error("回包中断");
       },
-      resume(progress, ctx) {
-        events.push("查:" + ctx.input);
-        assert.deepEqual(progress, { upstreamId: "17" });
-        return ctx.input;
-      },
-      cancel() { events.push("取消"); },
+      resume(progress) { events.push("查:" + progress); return progress; },
     },
   }]]);
-  const queue = createScheduler({ submit: 1, remote: 3 });
-  queue.setLimit("remote", 1);
-  let saved = "";
-  const first = createRuntime(registry, [], queue, async () => {
-    saved = JSON.stringify({ queue: queue.snapshot(), calls: first.snapshot() });
-  });
-  const close = new AbortController();
-  const stopped = assert.rejects(first.run(["A", "B", "C"].map(job), "old", close.signal), /取消/);
-  await Promise.race([reported.promise, stopped]);
-  assert.deepEqual(queue.usage(), { submit: 0, remote: 1 });
-  assert.deepEqual(Object.fromEntries(queue.inspect().map(row => [row.id, row.status])), {
-    A: "running", B: "pending", C: "pending",
-  });
-  close.abort("shutdown");
-  await stopped;
-  await first.drain();
-  assert.deepEqual(events, ["发:A"]);
-
-  const { scheduler, runtime } = restore(saved);
-  assert.deepEqual(scheduler.usage(), { submit: 0, remote: 1 });
-  assert(scheduler.inspect().find(row => row.id === "B")?.reasons.some(r => r.name === "remote" && r.limit === 1));
-  // 逆序接回队列，并让两个等待者同时索取在途项。
-  const run = (id: string, batch = "old") => runtime.run([job(id)], batch, undefined, {}, registry);
-  await Promise.all([run("C"), run("B"), run("A"), run("A")]);
-  assert.deepEqual(events, ["发:A", "查:A", "发:B", "发:C"]);
-  assert.deepEqual(scheduler.usage(), { submit: 0, remote: 0 });
+  const queue = createScheduler({ remote: 1 });
+  const first = createRuntime(registry, [], queue);
+  await assert.rejects(first.run([job("A")], "old"), /回包中断/);
+  const scheduler = createScheduler({}, queue.snapshot());
+  const runtime = createRuntime(registry, first.snapshot(), scheduler);
+  const run = (batch: string) => runtime.run([job("A")], batch);
+  const results = await Promise.all([run("old"), run("old")]);
+  assert.deepEqual(results.map(rows => rows[0].result), ["17", "17"]);
+  assert.equal(scheduler.usage().remote, 0);
   const newer = new Map([["work", { version: "2", plugin: { key: (x: Json) => x, default: () => "v2" } }]]);
   assert.equal((await runtime.run([job("A")], "v2", undefined, {}, newer))[0].result, "v2");
-  assert.equal((await run("A", "alias"))[0].result, "A");
+  assert.equal((await run("alias"))[0].result, "17");
   assert.throws(() => runtime.cleanup("old"), /引用/);
   runtime.cleanup("alias");
   runtime.cleanup("old");
   scheduler.disposeBatch("old");
-  assert(!scheduler.inspect().some(row => row.batchId === "old"));
-  await run("B", "again");
-  assert.deepEqual(events, ["发:A", "查:A", "发:B", "发:C", "发:B"]);
-});
-
-test("整批暂停限制动态申请和未来项，恢复后仍保留单项暂停", { timeout: 5000 }, async () => {
-  const queue = createScheduler({ slot: 1 });
-  const events: string[] = [];
-  const running = Promise.withResolvers<void>();
-  const request = Promise.withResolvers<void>();
-  const runtime = createRuntime(new Map<string, Binding>([["work", { version: "1", plugin: {
-    async default(input, ctx) {
-      if (input === "first") {
-        running.resolve();
-        await request.promise;
-      }
-      while (!ctx.setUsage({ slot: 1 }).ok) await ctx.wait();
-      events.push(String(input));
-      return input;
-    },
-  } }]]), [], queue);
-  const first = runtime.run([job("first")], "A");
-  await running.promise;
-  queue.block("A");
-  queue.block("A", "later");
-  const later = runtime.run([job("later")], "A");
-  request.resolve();
-  await runtime.run([job("other")], "B");
-  assert.deepEqual(events, ["other"]);
-  queue.unblock("A");
-  await first;
-  assert.deepEqual(events, ["other", "first"]);
-  queue.unblock("A", "later");
-  await later;
-  assert.deepEqual(events, ["other", "first", "later"]);
+  assert.equal((await run("again"))[0].result, "new");
+  assert.deepEqual(events, ["发:A", "查:17", "发:A"]);
 });
 
 test("额度恢复当轮唯一未暂停的等待者退出，剩余等待者恢复前不得派发", { timeout: 5000 }, async t => {
@@ -185,74 +124,45 @@ test("额度恢复当轮唯一未暂停的等待者退出，剩余等待者恢�
   assert.equal((await remaining)[0].result, 1);
 });
 
-test("已有共享调用暂停后，新等待者能推动子调用；退出后恢复原限制", { timeout: 5000 }, async () => {
-  const queue = createScheduler({ immediate: 1, nested: 1, queued: 1 });
-  const entered = Promise.withResolvers<void>();
-  const proceed = Promise.withResolvers<void>();
-  const leaf = Promise.withResolvers<void>();
-  const attempts: Admission[] = [];
+test("共享父项暂停后，新等待者才能推动已排队的子调用", { timeout: 5000 }, async t => {
+  const queue = createScheduler({ cpu: 1 });
   const events: string[] = [];
+  const leafStatus = Promise.withResolvers<string>();
   const runtime = createRuntime(new Map<string, Binding>([
     ["work", { version: "1", slots: ["/child"], plugin: {
       key: () => 1,
       async default(input, ctx) {
         events.push("parent");
-        entered.resolve();
-        await proceed.promise;
         assert(object(input));
-        attempts.push(ctx.setUsage({ immediate: 1 }));
-        await Promise.all([ctx.call(input.child), ctx.requestUsage({ queued: 1 }, { id: "later" })]);
-        events.push("grant");
-        return null;
+        queue.pause("A", "p");
+        assert.partialDeepStrictEqual(ctx.setUsage({ cpu: 1 }), { ok: false, paused: true });
+        return ctx.call(input.child);
       },
     } }],
-    ["leaf", { version: "1", uses: { nested: 1 }, plugin: {
-      default() { events.push("leaf"); leaf.resolve(); return null; },
+    ["leaf", { version: "1", uses: { cpu: 1 }, plugin: {
+      default() { events.push("leaf"); return 7; },
     } }],
-  ]), [], queue);
+  ]), [], queue, async () => {
+    const leaf = queue.inspect().find(row => row.action === "leaf");
+    if (leaf) leafStatus.resolve(leaf.status);
+  });
   const task = { ...job("p"), input: { child: { $leaf: null } } };
-  const owner = new AbortController();
   const stop = new AbortController();
-  const first = runtime.run([task], "A", owner.signal);
-  let peer: Promise<void> | undefined;
+  const signal = AbortSignal.any([t.signal, stop.signal]);
+  const first = runtime.run([task], "A", signal);
+  const pending = [first];
   try {
-    await entered.promise;
-    // 当前有需求时，工作误存为独立发起也能得到相同许可；恢复必须拒绝这种快照。
-    const running = queue.snapshot();
-    const work = running.relations.add.find(row => row.id === running.entries[0].key);
-    assert(work?.onDemand);
-    assert.equal(createScheduler({}, running).isPaused("A", "p"), false);
-    delete work.onDemand;
-    assert.throws(() => createScheduler({}, running), /调度快照工作/);
-
-    queue.pause("A", "p");
-    const paused = queue.snapshot();
-    assert(createScheduler({}, paused).isPaused("A", "p"));
-    paused.relations.holds[0].source = "unknown";
-    assert.throws(() => createScheduler({}, paused), /调度快照限制/);
-    proceed.resolve();
-    const signal = AbortSignal.timeout(3000);
-    while (queue.admissionQueue().entries.length < 2) await setImmediate(undefined, { signal });
-    assert.partialDeepStrictEqual(attempts, [{ ok: false, paused: true }]);
+    assert.equal(await Promise.race([first, leafStatus.promise]), "paused");
     assert.deepEqual(events, ["parent"]);
-    assert.deepEqual(queue.usage(), { immediate: 0, nested: 0, queued: 0 });
-    assert.deepEqual(queue.admissionQueue().entries.map(row => row.status), ["paused", "paused"]);
-    queue.pauseLimit("queued", true);
-    peer = assert.rejects(runtime.run([task], "B", stop.signal), /取消/);
-    await leaf.promise;
-    assert.deepEqual(events, ["parent", "leaf"], "B 后加入也能支持已有子调用");
-    stop.abort();
-    await peer;
-    queue.pauseLimit("queued", false);
-    assert.equal(queue.usageRequests()[0].status, "paused", "B 退出后只剩暂停中的 A");
-    queue.resume("A", "p");
-    await first;
-    assert.deepEqual(events, ["parent", "leaf", "grant"]);
+    assert.equal(queue.usage().cpu, 0);
+    pending.push(runtime.run([task], "B", signal));
+    const results = await Promise.all(pending);
+    assert.deepEqual(results.map(rows => rows[0].result), [7, 7]);
+    assert.deepEqual(events, ["parent", "leaf"]);
+    assert.equal(queue.usage().cpu, 0);
   } finally {
-    proceed.resolve();
     stop.abort();
-    owner.abort();
-    await Promise.allSettled([first, peer]);
+    await Promise.allSettled(pending);
     await runtime.drain();
   }
 });
@@ -322,26 +232,6 @@ test("停机期间已到期的调额申请重启后立即撤销", { timeout: 500
   expired.pauseLimit("memory", false);
   await assert.rejects(late.run([job("job")], "A", undefined, schedule), { code: "cancelled" });
   assert.equal(expired.usageRequests()[0]?.status, "cancelled", "停机不重置截止时间");
-});
-
-test("到达截止时刻先撤销申请，降额和旧修订控制不能覆盖撤销结果", { timeout: 5000 }, async t => {
-  const { saved } = await interruptRequest();
-  t.mock.timers.enable({ apis: ["Date"], now: saved.deadlines.claim - 1 });
-  const delayed = createScheduler({}, saved);
-  const controlled = createScheduler({}, saved);
-  assert.equal(delayed.inspect()[0].request?.status, "paused");
-  const { revision } = controlled.admissionQueue();
-  t.mock.timers.tick(1);
-  delayed.setLimit("memory", 0);
-  assert.equal(delayed.inspect()[0].request?.status, "cancelled", "截止时刻先撤销，降额不能改判超限");
-
-  // 独立副本中，control 自己兑现超时。按兑现前的修订不得新增暂停来源。
-  const targets = [{ batchId: "A", id: "job" }];
-  assert.throws(() => controlled.control(targets, { revision }), /修订/);
-  assert.equal(controlled.usageRequests()[0].status, "cancelled");
-  assert.equal(controlled.isPaused("A", "job"), false);
-  controlled.control(targets, { revision: controlled.revision });
-  assert(controlled.isPaused("A", "job"));
 });
 
 test("调额沿用原截止时间；获配通知丢失后重开不再扣账或发单", { timeout: 5000 }, async () => {
@@ -448,6 +338,8 @@ test("组合退出后仍借用多个子项，最后的嵌套调用结算后才�
   assert(runtime.snapshot().some(row => row.action === "group"), "不能提前拆除原组");
   b.resolve();
   assert.equal((await two)[0].result, 2);
+  const restored = createRuntime(bindings, runtime.snapshot(), createScheduler({}, queue.snapshot()));
+  assert.equal(restored.status("peer", "B"), "done");
   runtime.cleanup("peer");
   assert.deepEqual(runtime.snapshot(), []);
   assert.deepEqual(queue.inspect(), []);

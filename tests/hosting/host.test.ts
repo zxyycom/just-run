@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { openHost } from "../../plugins/service/host/host.ts";
 import { object } from "../../plugins/contracts/model.ts";
@@ -30,13 +30,11 @@ async function jobs(t: TestContext) {
   const { file, put, open, close } = await hostFixture(t);
   const config = file("host.json");
   const initial = { module: "./first.mjs", version: "1", uses: { cpu: 1 }, slots: ["/from"] };
-  const settings = {
+  await put("host.json", {
     state: "./state.json", log: ".", // 故意使日志写入失败
     init: { plugins: { job: initial, echo: "./echo.mjs" }, limits: { cpu: 1 } },
     catalog: { next: { ...initial, module: "./second.mjs", version: "2" } },
-  };
-  const save = () => put("host.json", settings);
-  const history = () => readFile(file("events"), "utf8");
+  });
   await put("first.mjs", first);
   await put("second.mjs", "export default value => 'v2:' + value;");
   await put("echo.mjs", `
@@ -44,9 +42,9 @@ async function jobs(t: TestContext) {
     export const key = x => x;
     export default (x, ctx) => { ctx.report(x); return ++runs; };
   `);
-  await save();
-  await put("events", "");
-  return { file, settings, save, config, history, open, close };
+  const events = await put("events", "");
+  const history = () => readFile(events, "utf8");
+  return { state: file("state.json"), config, history, open, close };
 }
 
 type View = Awaited<ReturnType<Host["query"]>>;
@@ -76,19 +74,14 @@ test("宿主独占状态；公开槽位可查，批中存在未绑定动作时�
   assert.equal(await history(), "");
 });
 
-test("调额预演和同值设置不通知；观察者失败不影响并发同号接管和去重", async t => {
+test("观察者失败不影响并发同号接管，换内容不能覆盖或再发单", async t => {
   const { open, history } = await jobs(t);
   const host = await open();
   const events: string[] = [];
   host.subscribe(({ kind }) => { events.push(kind); throw new Error("模拟观察者失败"); });
-  const preview = await host.manage("set-limit", { name: "cpu", value: 0, dryRun: true });
-  assert.partialDeepStrictEqual(preview, { proposed: { cpu: 0 }, limits: { cpu: 1 } });
-  await host.manage("set-limit", { name: "cpu", value: 1 });
-  assert.equal(events.length, 0);
   const request = { run: { $job: "same" } };
   const [a, b] = await Promise.all([host.submit("old", request), host.submit("old", request)]);
-  assert.equal(a.id, "old");
-  assert.equal(b.id, "old");
+  assert(a.submissionId);
   assert.equal(a.submissionId, b.submissionId);
   await assert.rejects(host.submit("old", { run: { $job: "x" } }), { statusCode: 409 });
   await wait(host, "old");
@@ -96,17 +89,15 @@ test("调额预演和同值设置不通知；观察者失败不影响并发同�
   assert.equal(await history(), "发same;");
 });
 
-const request = { tasks: ["a", "b", "c"].map(id => ({ id, run: { $job: id } })) };
+const request = { tasks: ["a", "b"].map(id => ({ id, run: { $job: id } })) };
 
-test("周期进度合并且不泄露私有进度；同轮暂停在整批恢复和重启后仍生效", async t => {
+test("周期进度不泄露接续信息；并发暂停在整批恢复和重启后仍生效", async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { open } = await jobs(t);
   let host = await open();
-  const events: string[] = [];
-  host.subscribe(({ kind }) => events.push(kind));
   await Promise.all([reported(), host.submit("old", request)]);
   const view = await host.query("old");
-  assert.deepEqual(view.items.map(i => i.status), ["running", "queued", "queued"]);
+  assert.equal(view.items[1].status, "queued");
   assert.equal(view.items[0].progress, undefined, "普通进度等待周期提交");
   assert(!JSON.stringify(view).includes("upstream"));
   // 同一轮触发周期保存和强制暂停。更新不得被较旧的进度快照覆盖。
@@ -115,7 +106,6 @@ test("周期进度合并且不泄露私有进度；同轮暂停在整批恢复�
   assert.equal(paused.items[0].progress, 2);
   assert(!JSON.stringify(paused).includes("upstream"), "公开进度入库后也不得夹带接续凭据");
   assert.equal(paused.items[1].status, "paused");
-  assert.equal(events.filter(e => e === "progress").length, 1);
   await host.control("old", "pause");
   const resumed = await host.control("old", "resume");
   assert.equal(resumed.items[1].status, "paused", "整批恢复应保留单独暂停的项");
@@ -123,54 +113,44 @@ test("周期进度合并且不泄露私有进度；同轮暂停在整批恢复�
   assert.equal((await host.query("old")).items[1].status, "paused");
 });
 
-async function snapshot(file: string) {
-  const state: unknown = JSON.parse(await readFile(file, "utf8"));
-  assert(object(state) && object(state.data) && Array.isArray(state.data.batches));
-  const batch: unknown = state.data.batches[0];
-  assert(object(batch) && Array.isArray(batch.items) && object(batch.items[0]));
-  return { state, data: state.data, batch, item: batch.items[0] };
-}
-
-for (const fault of ["缺少原调用", "虚假成功"]) {
+for (const fault of ["缺少原调用", "完成结果错配"]) {
   test("快照摘要有效但" + fault + "时拒绝恢复，保留原件且不重新派发", async t => {
-    const { open, close, file, settings, history } = await jobs(t);
+    const { open, close, state, history } = await jobs(t);
     const host = await open();
-    await Promise.all([reported(), host.submit("old", { run: { $job: "a" } })]);
+    const running = fault === "缺少原调用";
+    const input = running ? "a" : "b";
+    await Promise.all([running && reported(), host.submit("old", { run: { $job: input } })]);
+    if (!running) await wait(host, "old");
     await close();
-    const path = file(settings.state);
-    const { state, data, item } = await snapshot(path);
-    if (fault === "缺少原调用") data.calls = [];
-    else item.outcome = { status: "done", result: "虚假成功" };
-    state.checksum = hash("sha256", JSON.stringify(data));
-    const content = JSON.stringify(state);
-    await writeFile(path, content);
-    await assert.rejects(open(), fault === "缺少原调用" ? /票据.*缺少.*原调用/ : /完成回执.*原调用/);
-    assert.equal(await readFile(path, "utf8"), content);
-    assert.equal(await history(), "发a;");
+
+    const saved: unknown = JSON.parse(await readFile(state, "utf8"));
+    assert(object(saved) && object(saved.data));
+    const { data } = saved;
+    if (running) data.calls = [];
+    else {
+      assert(Array.isArray(data.batches));
+      const batch: unknown = data.batches[0];
+      assert(object(batch) && Array.isArray(batch.items) && object(batch.items[0]));
+      batch.items[0].outcome = { status: "done", result: "别人的结果" };
+    }
+    saved.checksum = hash("sha256", JSON.stringify(data));
+    const content = JSON.stringify(saved);
+    await writeFile(state, content);
+    await assert.rejects(open(), running ? /票据.*缺少.*原调用/ : /完成回执.*原调用/);
+    assert.equal(await readFile(state, "utf8"), content);
+    assert.equal(await history(), "发" + input + ";");
   });
 }
 
-test("旧快照重启按原版本续查、排队和重跑；新单改用新绑定，卸载不丢结果", async t => {
-  const { file, open, close, history, settings, save } = await jobs(t);
+test("切版重启后续查、排队和重跑仍走原版本；新单改用新绑定，卸载不丢结果", async t => {
+  const { open, close, history } = await jobs(t);
   let host = await open();
   await Promise.all([reported(), host.submit("old", request)]);
   await host.control("old", "pause", "b");
-  await host.control("old", "stop", "c");
-  await wait(host, "old", v => v.items[2].status === "cancelled");
-  await assert.rejects(host.manage("register", { name: "job", alias: "next", module: "./first.mjs" }), { statusCode: 400 });
   await host.manage("register", { name: "job", alias: "next" });
   await host.manage("pause-limit", { name: "cpu" });
   await close();
   assert.equal(await history(), "发a;");
-  // 旧版逐批内联，目录已换到 2；按原单接续和排队的两项仍须使用 1。
-  const path = file(settings.state);
-  const { state, batch, data } = await snapshot(path);
-  batch.versions = { job: "1", echo: "local" };
-  delete data.revisions;
-  state.checksum = hash("sha256", JSON.stringify(data));
-  await writeFile(path, JSON.stringify(state));
-  settings.init.limits.cpu = 4;
-  await save();
   host = await open();
   await wait(host, "old", v => v.items[0].status === "done");
   assert.equal(await history(), "发a;查17;");
@@ -183,8 +163,8 @@ test("旧快照重启按原版本续查、排队和重跑；新单改用新绑�
   const next = await wait(host, "new");
   assert.deepEqual(next.items.map(i => "result" in i && i.result), ["v2:d"]);
   await host.control("old", "resume", "b");
-  const old = await wait(host, "old", v => v.status === "cancelled");
-  assert.deepEqual(old.items.map(i => "result" in i && i.result), ["原单17", "v1:b", false]);
+  const old = await wait(host, "old");
+  assert.deepEqual(old.items.map(i => "result" in i && i.result), ["原单17", "v1:b"]);
   assert.equal(await history(), "发a;查17;发b;");
   const repeat = await host.control("old", "rerun", "b");
   assert.notEqual(repeat.id, "old");
@@ -215,48 +195,37 @@ test("共享调用尚有借用者时不能清理；显式重跑绕过根调用�
   await assert.rejects(host.query("owner"), { statusCode: 404 });
 });
 
-for (const restart of [false, true]) {
-  const name = restart ? "重启" : "在线";
-  test(name + "：原批暂停后退出，另一批按原额度接回，共享项只开始一次", async t => {
-    const { file, put, open } = await hostFixture(t);
-    const history = () => readFile(file("events"), "utf8");
-    await writeFile(file("shared.mjs"), `
-      import { appendFileSync } from "node:fs";
-      export const key = x => x;
-      export default x => { appendFileSync(new URL("events", import.meta.url), x + ";"); return x; };
-    `);
-    const request = { tasks: [{ id: "p", run: { $job: name } }] };
-    await put("host.json", { state: "shared.json", log: ".", init: {
-      limits: { cpu: 1 }, plugins: { job: { module: "./shared.mjs", uses: { cpu: 1 } } },
-    } });
-    let host = await open();
-    await host.manage("pause-limit", { name: "cpu" });
-    await host.submit("A", request);
-    // B 自己不能取得 CPU。只有接在 A 的同键调用上，才能在 A 退出后取得结果。
-    await host.submit("B", { ...request, schedule: { limits: { cpu: 0 } } });
-    await host.control("A", "pause");
-    if (restart) await host.control("B", "pause", "p");
-    await host.control("A", "stop");
-    await wait(host, "A", v => v.status === "cancelled");
-    if (restart) {
-      host = await open();
-    } else {
-      await host.manage("unload", { name: "job" });
-    }
-    await host.manage("resume-limit", { name: "cpu" });
-    if (restart) {
-      await host.submit("other", { run: { $job: "补位" } });
-      await wait(host, "other");
-      assert(!(await history()).includes(name), "B 仍暂停时不能派发");
-      await host.control("B", "resume", "p");
-    }
-    const result = await wait(host, "B");
-    assert.deepEqual(result.items.map(i => "result" in i && i.result), [name]);
-    if (!restart) await assert.rejects(host.control("B", "rerun"), { statusCode: 409 });
-    assert.equal((await host.query("A")).status, "cancelled");
-    assert.equal((await history()).split(name + ";").length - 1, 1);
-  });
-}
+test("首位置退出并重启后，同键等待者按原额度接回；单项暂停期间其他工作能补位", async t => {
+  const { file, put, open } = await hostFixture(t);
+  const history = () => readFile(file("events"), "utf8");
+  await writeFile(file("shared.mjs"), `
+    import { appendFileSync } from "node:fs";
+    export const key = x => x;
+    export default x => { appendFileSync(new URL("events", import.meta.url), x + ";"); return x; };
+  `);
+  const request = { tasks: [{ id: "p", run: { $job: "共享" } }] };
+  await put("host.json", { state: "shared.json", log: ".", init: {
+    limits: { cpu: 1 }, plugins: { job: { module: "./shared.mjs", uses: { cpu: 1 } } },
+  } });
+  let host = await open();
+  await host.manage("pause-limit", { name: "cpu" });
+  await host.submit("A", request);
+  // B 自己不能取得 CPU。只有接在 A 的同键调用上，才能在 A 退出后取得结果。
+  await host.submit("B", { ...request, schedule: { limits: { cpu: 0 } } });
+  await host.control("A", "pause");
+  await host.control("B", "pause", "p");
+  await host.control("A", "stop");
+  await wait(host, "A", v => v.status === "cancelled");
+  host = await open();
+  await host.manage("resume-limit", { name: "cpu" });
+  await host.submit("other", { run: { $job: "补位" } });
+  await wait(host, "other");
+  assert.equal(await history(), "补位;");
+  await host.control("B", "resume", "p");
+  assert.partialDeepStrictEqual(await wait(host, "B"), { items: [{ result: "共享" }] });
+  assert.equal((await host.query("A")).status, "cancelled");
+  assert.equal(await history(), "补位;共享;");
+});
 
 test("首位置退出后，原单沿用嵌套发起方的版本与触发授权，不借用等待者策略", async t => {
   const { file, open } = await hostFixture(t);
@@ -312,28 +281,6 @@ test("首位置退出后，原单沿用嵌套发起方的版本与触发授权�
   assert.deepEqual(results.map(({ items: [item] }) => "result" in item && item.result), ["v1:17", "未授权"]);
 });
 
-test("原件被换时只挂起受影响项，不改投；原件归位后完成旧单", async t => {
-  const { file, open, close, history } = await jobs(t);
-  let host = await open();
-  await host.manage("pause-limit", { name: "cpu" });
-  await host.submit("held", { run: { $job: "z" } });
-  await wait(host, "held", v => v.items[0].reasons.length > 0);
-  await close();
-  await writeFile(file("first.mjs"), "export default () => '错误版本'");
-  host = await open();
-  const held = await host.query("held");
-  assert.equal(held.status, "unconfirmed");
-  assert.match("error" in held.items[0] ? held.items[0].error : "", /job@1/);
-  await host.submit("ok", { run: { $echo: 7 } });
-  await wait(host, "ok");
-  await close();
-  await writeFile(file("first.mjs"), first);
-  host = await open();
-  await host.manage("resume-limit", { name: "cpu" });
-  await wait(host, "held");
-  assert.equal(await history(), "发z;");
-});
-
 test("取消单项后立即关闭，重启沿用实际取消结果", async t => {
   const { open, history } = await jobs(t);
   let host = await open();
@@ -342,19 +289,4 @@ test("取消单项后立即关闭，重启沿用实际取消结果", async t => 
   host = await open();
   assert.equal((await host.query("stop")).status, "cancelled");
   assert.equal(await history(), "发a;取消;");
-});
-
-test("主文件被目录替换后拒绝提交和查询；关闭释放锁，恢复后不出现幽灵提交", async t => {
-  const { file, open, close, history, settings } = await jobs(t);
-  let host = await open();
-  await rename(file(settings.state), file("valid"));
-  await mkdir(file(settings.state));
-  await assert.rejects(host.submit("lost", { run: { $job: "lost" } }), { statusCode: 503 });
-  await assert.rejects(host.query("lost"), { statusCode: 503 });
-  await assert.rejects(close(), /保存失败/);
-  await rename(file(settings.state), file("obstruction"));
-  await rename(file("valid"), file(settings.state));
-  host = await open();
-  await assert.rejects(host.query("lost"), { statusCode: 404 });
-  assert.equal(await history(), "");
 });

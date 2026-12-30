@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { openHost, readHostConfig, type idleGuard } from "../../plugins/service/host/host.ts";
+import { openHost, readHostConfig } from "../../plugins/service/host/host.ts";
 import type { Json } from "../../plugins/contracts/model.ts";
 import { releaseAll, reset } from "../support/trace.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -10,7 +10,7 @@ export type Host = Awaited<ReturnType<typeof openHost>>;
 type View = Awaited<ReturnType<Host["query"]>>;
 
 // 同一文件内逐项运行：合成插件与宿主共享探针和进程环境。
-export async function prepareHost(t: TestContext, idle?: ReturnType<typeof idleGuard>) {
+export async function prepareHost(t: TestContext) {
   const { put, cleanup } = await projectWorkspace(t);
   reset();
   const plain = join(import.meta.dirname, "job.ts");
@@ -19,24 +19,23 @@ export async function prepareHost(t: TestContext, idle?: ReturnType<typeof idleG
     state: "state", log: "events",
     init: { limits: { cpu: 3, gpu: 1 }, plugins: {
       job: { module: plain, uses: { cpu: 1 } },
-      pair: { module: plain, uses: { cpu: 2 } },
       shared: { module: keyed, slots: ["/from"], uses: { cpu: 1 } },
       read: { module: plain, readOnly: true },
       keyed: { module: keyed, slots: ["/from"] },
     } },
   });
   const config = await readHostConfig(path);
-  let host = await openHost(config, undefined, idle);
+  let host = await openHost(config);
   cleanup.defer(() => {
     releaseAll();
     return host.close();
   });
-  async function restart(state = config.state) {
+  async function restart() {
     await host.close();
-    host = await openHost({ ...config, state });
+    host = await openHost(config);
     return host;
   }
-  return { host, restart, state: config.state };
+  return { host, restart };
 }
 
 export const tasks = (...ids: string[]) => ids.map(id => ({ id, run: { $job: { id } } }));

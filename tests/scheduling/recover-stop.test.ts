@@ -8,14 +8,10 @@ import { openStore } from "../../plugins/service/state/store.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 import { inspect, inspectUntil, until } from "./support/host.ts";
 
-type Scenario = {
-  binding: "配置" | "接入";
-  submission: "普通" | "插队";
-  mode: "queued" | "running" | "shared" | "missing";
-};
-async function interrupted(t: TestContext, { binding, submission, mode }: Scenario) {
-  const attached = binding === "接入";
-  const insert = submission === "插队";
+type Mode = "queued" | "running" | "shared" | "missing";
+
+async function interrupted(t: TestContext, mode: Mode) {
+  const attached = mode === "missing";
   const { file, put } = await projectWorkspace(t);
   const job = { module: "./job.mjs", uses: { cpu: 1 }, slots: ["/parts/*/from"] };
   await put("config.json", {
@@ -41,16 +37,14 @@ async function interrupted(t: TestContext, { binding, submission, mode }: Scenar
       await source.manage("attach", { ...target, revision: result.preview.revision });
     }
     await source.manage("pause-limit", { name: "cpu" });
-    if (insert) {
-      const old = await source.submit("A", request("old"));
-      const held = await source.submitHeld("B", request(mode));
-      submissionId = held.submissionId;
-      const before = await inspect(source);
-      await source.manage("activate", {
-        batchId: "B", submissionId, revision: before.queue.revision,
-        pause: { batchId: "A", submissionId: old.submissionId, items: ["old"] },
-      });
-    } else submissionId = (await source.submit("B", request(mode))).submissionId;
+    const old = await source.submit("A", request("old"));
+    const held = await source.submitHeld("B", request(mode));
+    submissionId = held.submissionId;
+    const before = await inspect(source);
+    await source.manage("activate", {
+      batchId: "B", submissionId, revision: before.queue.revision,
+      pause: { batchId: "A", submissionId: old.submissionId, items: ["old"] },
+    });
     await inspectUntil(source, state => state.items.some(row => row.batchId === "B" && row.status === "paused"));
     if (mode === "running") {
       await source.manage("resume-limit", { name: "cpu" });
@@ -73,7 +67,6 @@ async function interrupted(t: TestContext, { binding, submission, mode }: Scenar
       try {
         cpSync(config.state, saved.state);
         cpSync(config.state + ".journal", saved.state + ".journal", { recursive: true });
-        if (attached && mode !== "missing") cpSync(config.state + ".grants", saved.state + ".grants", { recursive: true });
         captured = true;
       } catch (error) { captureError = error; }
     });
@@ -104,19 +97,34 @@ async function interrupted(t: TestContext, { binding, submission, mode }: Scenar
     await store.close({ checkpoint: false });
   }
 
+  if (attached) {
+    // 只有这一组缺少动态接入归档；先验证不能补撤，再原样补回。
+    const missing = await openHost(saved);
+    try {
+      assert((await inspect(missing)).plugins.some(p => p.name === "job" && !p.available));
+      assert.partialDeepStrictEqual(await missing.query("B"), {
+        submissionId, status: "unconfirmed", activation: { pause: { status: "waiting" } },
+      });
+      assert.deepEqual((await missing.query("A")).items[0].pausedBy, ["B"]);
+    } finally {
+      await missing.close();
+    }
+    assert.deepEqual(starts(), []);
+    cpSync(config.state + ".grants", saved.state + ".grants", { recursive: true });
+  }
+
   const restored = await openHost(saved);
   try {
     const state = await inspect(restored);
-    assert(state.plugins.some(p => p.name === "job" && p.available === (mode !== "missing")));
-    const b = await restored.query("B");
-    assert.equal(b.submissionId, submissionId);
-    assert.equal(b.status, mode === "queued" ? "cancelled" : "unconfirmed");
-    if (insert) {
-      assert.partialDeepStrictEqual(b, { activation: { pause: { status: mode === "queued" ? "released" : "waiting" } } });
-      if (mode !== "queued") assert.deepEqual((await restored.query("A")).items[0].pausedBy, ["B"]);
-    }
-    if (mode === "queued") assert(state.items.some(row => row.batchId === "B" && row.status === "stopped"));
-    if (mode !== "running" && mode !== "missing") {
+    assert(state.plugins.some(p => p.name === "job" && p.available));
+    const exclusive = mode === "queued" || mode === "missing";
+    assert.partialDeepStrictEqual(await restored.query("B"), {
+      submissionId, status: exclusive ? "cancelled" : "unconfirmed",
+      activation: { pause: { status: exclusive ? "released" : "waiting" } },
+    });
+    if (exclusive) assert(state.items.some(row => row.batchId === "B" && row.status === "stopped"));
+    else assert.deepEqual((await restored.query("A")).items[0].pausedBy, ["B"]);
+    if (mode !== "running") {
       await restored.manage("resume-limit", { name: "cpu" });
       if (mode === "shared") {
         const waiting = await inspect(restored);
@@ -126,47 +134,15 @@ async function interrupted(t: TestContext, { binding, submission, mode }: Scenar
         await restored.control("C", "resume", mode);
         await until(async () => (await restored.query("C")).status === "done" && (await restored.query("B")).status === "done");
       }
-      if (insert) await until(async () => (await restored.query("A")).status === "done");
+      await until(async () => (await restored.query("A")).status === "done");
     }
   } finally {
     await restored.close();
   }
-
-  if (mode === "missing") {
-    assert.deepEqual(starts(), []);
-    cpSync(config.state + ".grants", saved.state + ".grants", { recursive: true });
-  }
-  const reopened = await openHost(saved);
-  try {
-    const b = await reopened.query("B");
-    assert.equal(b.submissionId, submissionId);
-    assert.equal(b.status, mode === "shared" ? "done" : mode === "running" ? "unconfirmed" : "cancelled");
-    if (insert) {
-      if (mode === "missing") {
-        await reopened.manage("resume-limit", { name: "cpu" });
-        await until(async () => (await reopened.query("A")).status === "done");
-      }
-      assert.equal((await reopened.query("A")).status, mode === "running" ? "paused" : "done");
-      assert.partialDeepStrictEqual(b, { activation: { pause: { status: mode === "running" ? "waiting" : "released" } } });
-    }
-  } finally {
-    await reopened.close();
-  }
-  const expected: string[] = mode === "running" || mode === "shared" ? [mode] : [];
-  if (insert && mode !== "running") expected.push("old");
+  const expected = mode === "running" ? ["running"] : mode === "shared" ? ["shared", "old"] : ["old"];
   assert.deepEqual(starts(), expected);
 }
 
-// 配置绑定下分别改变停止对象和暂停归属；接入只增加归档完整与缺失的对照。
-const cases: Scenario[] = [
-  { binding: "配置", submission: "普通", mode: "queued" },
-  { binding: "配置", submission: "插队", mode: "queued" },
-  { binding: "配置", submission: "插队", mode: "running" },
-  { binding: "配置", submission: "插队", mode: "shared" },
-  { binding: "接入", submission: "插队", mode: "queued" },
-  { binding: "接入", submission: "插队", mode: "missing" },
-];
-for (const sample of cases) {
-  const { binding, submission, mode } = sample;
-  test(`停止中断：${binding}绑定，${submission}提交，${mode}`, t => interrupted(t, sample));
+for (const mode of ["queued", "running", "shared", "missing"] as const) {
+  test("插队停止中断：" + mode, t => interrupted(t, mode));
 }

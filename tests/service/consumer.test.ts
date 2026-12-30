@@ -2,40 +2,36 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRuntime } from "../../plugins/runtime/runtime.ts";
 
-test("同键并发读取合并，成功结果可复用，换轮次重新采样", async () => {
-  const release = Promise.withResolvers<void>();
-  const both = Promise.withResolvers<void>();
+test("不同读者按轮次共享在途和成功结果，换轮次才重新采样", async () => {
   const reading = Promise.withResolvers<void>();
-  let keys = 0;
+  const secondKey = Promise.withResolvers<void>();
   let reads = 0;
   const cache = createRuntime({ plugins: {
     sample: {
       key(input) {
-        if (typeof input !== "string") throw new Error("需要轮次和读者");
-        if (++keys === 2) both.resolve();
+        assert(typeof input === "string");
+        if (input === "1:B") secondKey.resolve();
         return input.split(":")[0];
       },
-      async default() { const n = ++reads; reading.resolve(); await release.promise; return n; },
+      async default() {
+        const n = ++reads;
+        reading.resolve();
+        await secondKey.promise;
+        return n;
+      },
     },
   } });
   try {
-    // 不同输入返回同一键，不能靠原始参数相等实现复用。
-    const samples = [cache.call("sample", "1:A"), cache.call("sample", "1:B")];
-    const timeout = Promise.withResolvers<never>();
-    using timer = setTimeout(() => timeout.reject(new Error("两位读者未到齐")), 5000);
-    await Promise.race([
-      Promise.all([both.promise, reading.promise]),
-      Promise.race(samples).then(() => assert.fail("放行前采样已返回")),
-      timeout.promise,
-    ]);
-    assert.equal(reads, 1);
-    release.resolve();
-    assert.deepEqual(await Promise.all(samples), [1, 1]);
+    // A 已进入采样才请 B 求键；两人输入不同，不能靠相同实参碰巧命中。
+    const first = cache.call("sample", "1:A");
+    const second = reading.promise.then(() => cache.call("sample", "1:B"));
+    using timer = setTimeout(() => secondKey.reject(new Error("第二位读者未求键")), 5000);
+    assert.deepEqual(await Promise.all([first, second]), [1, 1]);
     assert.equal(await cache.call("sample", "1:C"), 1);
     assert.equal(await cache.call("sample", "2:A"), 2);
     assert.equal(reads, 2);
   } finally {
-    release.resolve();
+    secondKey.resolve();
     await cache.close();
   }
 });

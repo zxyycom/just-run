@@ -33,6 +33,9 @@ test("外部租约跨重启保留暂停，拒绝与排队事实矛盾的共享�
       await setImmediate();
       assert.equal(restored.externalLease(query).status, "granted");
     }
+    assert.equal(restored.usage().gpu, 1);
+    assert.equal(restored.externalLease({ ...query, op: "release" }).status, "released");
+    assert.equal(restored.usage().gpu, 0);
     assert.throws(() => createScheduler(limits, { ...snapshot, pausedLimits: paused ? [] : ["gpu"] }), /外部额度/);
   }
 });

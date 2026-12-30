@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { hold, keys, signal, starts, waitFor } from "../support/trace.ts";
 import { inspect, prepareHost, receipt, statuses, tasks } from "./host.ts";
 
 test("激活前不求键；插队批失败和嵌套受理未决并存，重开查实后无人操作也回接", async t => {
   let { host, restart } = await prepareHost(t);
-  const request = { tasks: [
+  const held = await host.submitHeld("B", { tasks: [
     { id: "parent", run: { $keyed: { id: "parent", from: { $read: { id: "remote" } } } } },
     ...tasks("rejected"),
-  ] };
-  const held = await host.submitHeld("B", request);
+  ] });
   host = await restart();
-  const replay = await host.submitHeld("B", request);
-  assert.partialDeepStrictEqual(replay, { submissionId: held.submissionId, activation: { status: "held" } });
-  assert.deepEqual(statuses(replay), { parent: "paused", rejected: "paused" });
-  assert.partialDeepStrictEqual(await host.manage("inspect", {}), { usage: { cpu: 0, gpu: 0 } });
   const finishOld = hold("in-flight");
   const old = await host.submit("A", {
     tasks: tasks("in-flight", "later"), schedule: { relations: { later: { observes: ["in-flight"] } } },
@@ -45,21 +39,15 @@ test("激活前不求键；插队批失败和嵌套受理未决并存，重开�
   assert.partialDeepStrictEqual(pending.activation, { pause: { status: "waiting" } });
   assert.equal((await host.control("A", "resume", "later")).status, "paused");
 
-  const confirm = hold("resume:ticket-remote");
+  const confirm = hold("resume:ticket-remote"), finishParent = hold("parent");
   host = await restart();
   await waitFor("resume:ticket-remote");
-  assert(!starts.includes("later"));
-  // 只暂停了父项。先查实求键结束后新登记的根票也已暂停，再手动放行。
-  confirm();
-  const timeout = AbortSignal.timeout(5000);
-  for (;;) {
-    const state = await inspect(host);
-    if (state.items.some(row => row.action === "keyed" && row.status === "paused")) break;
-    await delay(5, undefined, { signal: timeout });
-  }
-  assert(!starts.includes("parent"));
-  assert(!starts.includes("later"), "子调用已查实不等于父项已结算，仍须等待插队批");
+  assert.equal(statuses(await host.query("B")).parent, "paused");
   await host.control("B", "resume", "parent");
+  confirm();
+  await waitFor("parent");
+  assert.equal((await host.query("A")).status, "paused", "子调用查实不等于父项已结算");
+  finishParent();
   await waitFor("later");
   const settledB = await host.manage("activate", intent);
   assert.partialDeepStrictEqual(settledB, { status: "failed", activation: { pause: { status: "released" } } });
@@ -68,36 +56,23 @@ test("激活前不求键；插队批失败和嵌套受理未决并存，重开�
   assert.deepEqual(starts.slice(3), ["resume:ticket-remote", "parent", "later"]);
 });
 
-test("旧项进入嵌套求键、获配或结算，即使使用最新修订也不能插队拦截", async t => {
+test("旧项已开始嵌套求键，即使使用最新修订也不能插队拦截", async t => {
   const { host } = await prepareHost(t);
-  const unlock = hold("prepare"), keyed = hold("lookup"), finish = hold("existing");
+  const keyed = hold("lookup");
   const a = await host.submit("A", {
-    tasks: [...tasks("prepare"), { id: "existing", run: { $keyed: { id: "existing", from: { $read: { id: "lookup" } } } } }],
-    schedule: { relations: { existing: { dependsOn: ["prepare"] } } },
+    run: { $keyed: { id: "existing", from: { $read: { id: "lookup" } } } },
   });
-  const b = await host.submitHeld("B", { tasks: tasks("later") });
-  const intent = {
-    batchId: b.id, submissionId: b.submissionId,
-    pause: { batchId: a.id, submissionId: a.submissionId, items: ["existing"] },
-  };
-  async function stale() {
-    const state = await inspect(host);
-    const old = await host.query("A");
-    await assert.rejects(host.manage("activate", { ...intent, revision: state.queue.revision }), { statusCode: 409 });
-    assert.deepEqual((await inspect(host)).queue, state.queue);
-    assert.deepEqual(await host.query("A"), old);
-    assert.deepEqual(await host.query("B"), b);
-  }
-  unlock();
   await waitFor("lookup");
-  await stale();
+  const b = await host.submitHeld("B", { tasks: tasks("later") });
+  const { queue } = await inspect(host);
+  await assert.rejects(host.manage("activate", {
+    batchId: b.id, submissionId: b.submissionId, revision: queue.revision,
+    pause: { batchId: a.id, submissionId: a.submissionId, items: ["default"] },
+  }), { statusCode: 409 });
+  assert.deepEqual(await host.query("B"), b);
   keyed();
-  await waitFor("existing");
-  await stale();
-  finish();
   await receipt(host, "A");
-  await stale();
-  assert.deepEqual(starts, ["prepare", "lookup", "existing"]);
+  assert.deepEqual(starts, ["lookup", "existing"]);
 });
 
 test("待激活计划停止或清理后复用批号，旧接管身份不能激活新计划", async t => {

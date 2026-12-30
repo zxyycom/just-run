@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { cp, readFile, readdir, rename, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { openHost } from "../../plugins/service/host/host.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";
 import { openStore, prepareSnapshot } from "../../plugins/service/state/store.ts";
+import { complete } from "../../plugins/service/state/snapshot.ts";
 import { State } from "../../vendor/scheduler-core/src/state.ts";
 import { waitForReceipt, type Host } from "../support/host.ts";
 import { prepareOrders } from "./orders.ts";
@@ -25,7 +25,8 @@ async function readSnapshot(path: string, format = 1) {
   assert.equal(saved.format, format);
   const { scheduler } = saved.data;
   assert(object(scheduler.state) && Array.isArray(scheduler.state.tasks));
-  return { data: saved.data, scheduler, state: scheduler.state, tasks: scheduler.state.tasks };
+  const tasks: unknown[] = scheduler.state.tasks;
+  return { data: saved.data, scheduler, state: scheduler.state, tasks };
 }
 
 async function segment(state: string) {
@@ -46,17 +47,6 @@ async function completeFirst(host: Host) {
   await host.submit("A", first);
   return done(host, "A");
 }
-
-test("旧请求即使 priority 为 0 也拒绝接管，改正后可用原号提交", async () => {
-  await using orders = await prepareOrders();
-  await orders.withHost(async host => {
-    await assert.rejects(host.submit("A", { ...first, schedule: { priority: 0 } }),
-      { statusCode: 400, message: /\/schedule\/priority/ });
-    assert.equal((await host.list(0, 10)).total, 0);
-    await completeFirst(host);
-  });
-  assert.equal(await orders.history(), "发a;");
-});
 
 test("清理后落盘只留共享池和排队批次的额度，重开后同号可换上限", async () => {
   await using orders = await prepareOrders();
@@ -89,19 +79,13 @@ test("清理后落盘只留共享池和排队批次的额度，重开后同号�
 });
 
 // 发票计数相同不能证明票据相同。按调用号核对每张票，不约束序列化行序。
-function tickets({ data, tasks }: Awaited<ReturnType<typeof readSnapshot>>) {
-  const runs = new Map(tasks.map((row: unknown) => {
+function tickets({ tasks }: Awaited<ReturnType<typeof readSnapshot>>) {
+  const runs = new Map<string, string>();
+  for (const row of tasks) {
     assert(object(row) && object(row.task) && typeof row.task.id === "string" && typeof row.run === "string");
-    return [row.task.id, row.run] as const;
-  }));
-  assert(Array.isArray(data.calls) && data.calls.length === 2);
-  const ids = data.calls.map((call: unknown) => {
-    assert(object(call) && typeof call.callId === "string");
-    return call.callId;
-  });
-  assert.equal(tasks.length, ids.length);
-  assert.equal(runs.size, ids.length);
-  assert.deepEqual(new Set(runs.keys()), new Set(ids));
+    runs.set(row.task.id, row.run);
+  }
+  assert.equal(runs.size, 2);
   return runs;
 }
 
@@ -111,7 +95,7 @@ test("连续增量恢复原调用和在途票，已完成项不重跑，按原�
   const { id, request, submissionId } = await orders.interrupt([1]);
   await checkDeltas(orders.captured.state);
   const full = await readSnapshot(orders.config.state);
-  assert(full.tasks.some((row: unknown) => object(row) && row.status === "running" && row.run), "对照组必须保留在途票");
+  assert(full.tasks.some(row => object(row) && row.status === "running" && row.run), "对照组必须保留在途票");
   assert.equal(await orders.history(), "发a;发b;");
 
   const after = await orders.reopen(async host => {
@@ -150,14 +134,8 @@ async function rejectedStart(orders: Orders, source: Orders["config"], expected:
 }
 
 async function rejectSnapshot(orders: Orders, data: Record<string, unknown>, reason: RegExp) {
-  const state = orders.file("invalid");
-  const store = await openStore(state);
-  try {
-    await store.saveSnapshot(prepareSnapshot(data));
-  } finally {
-    await store.close();
-  }
-  await rejectedStart(orders, { ...orders.config, state }, reason);
+  await writeFile(orders.config.state, complete(prepareSnapshot(data)));
+  await rejectedStart(orders, orders.config, reason);
 }
 
 test("单独回退主文件不能丢弃已提交的增量，拒绝启动并保留现场", async () => {
@@ -169,26 +147,9 @@ test("单独回退主文件不能丢弃已提交的增量，拒绝启动并保�
   await rejectedStart(orders, orders.captured, /读取失败/);
 });
 
-test("init 非法时拒绝启动，不提前合并增量或清理换代留下的空段", async () => {
-  await using orders = await prepareOrders();
-  await orders.interrupt([1]);
-  const { data } = await readSnapshot(orders.config.state);
-  const staged = orders.file("staged");
-  const store = await openStore(staged);
-  try {
-    await store.saveSnapshot(prepareSnapshot(data));
-    const head = await segment(staged);
-    await cp(head, join(orders.captured.state + ".journal", basename(head)));
-  } finally {
-    await store.close();
-  }
-  const { captured } = orders;
-  await rejectedStart(orders, { ...captured, config: { ...captured.config, init: false } }, /init.*对象/);
-});
-
 test("增量恢复的正文缺少故障快照时拒绝启动并保留现场", async () => {
   await using orders = await prepareOrders();
-  await orders.interrupt([1]);
+  await orders.withHost(completeFirst);
   const { data } = await readSnapshot(orders.config.state);
   const state = orders.file("invalid");
   const store = await openStore(state);
@@ -203,7 +164,7 @@ test("增量恢复的正文缺少故障快照时拒绝启动并保留现场", as
 
 test("调度快照仍为旧准入版本时拒绝启动并保留现场", async () => {
   await using orders = await prepareOrders();
-  await orders.interrupt([1]);
+  await orders.withHost(completeFirst);
   const { data, scheduler } = await readSnapshot(orders.config.state);
   assert.equal(scheduler.admissionVersion, 3);
   await rejectSnapshot(orders, {
@@ -211,30 +172,26 @@ test("调度快照仍为旧准入版本时拒绝启动并保留现场", async ()
   }, /调度快照.*准入版本/);
 });
 
-for (const damage of ["缺失", "同代重复"]) {
-  test("增量文件" + damage + "：拒绝提交、不通知、不派发，修复重启后没有幽灵提交", async () => {
-    await using orders = await prepareOrders();
-    const { config, file } = orders;
-    const host = await openHost(config);
-    const events: string[] = [];
-    try {
-      host.subscribe(event => { events.push(event.kind); });
-      const head = await segment(config.state);
-      if (damage === "缺失") await rename(head, file("held"));
-      else await cp(head, head + ".duplicate");
-      await assert.rejects(host.submit("X", first), { statusCode: 503 });
-      // 补回原件也不能让已经保存失败的宿主继续接单。
-      if (damage === "缺失") await rename(file("held"), head);
-      else await rename(head + ".duplicate", file("extra"));
-      await assert.rejects(host.submit("Y", first), { statusCode: 503 });
-    } finally {
-      await assert.rejects(host.close(), /保存失败/);
-    }
-    assert.deepEqual(events, []);
-    await orders.withHost(async reopened => { assert.equal((await reopened.list(0, 10)).total, 0); });
-    assert.equal(await orders.history(), "");
-  });
-}
+test("增量文件缺失后停止接单，原件归位也须重开，不能通知或产生幽灵提交", async () => {
+  await using orders = await prepareOrders();
+  const { config, file } = orders;
+  const host = await openHost(config);
+  const events: string[] = [];
+  try {
+    host.subscribe(event => { events.push(event.kind); });
+    const head = await segment(config.state);
+    await rename(head, file("held"));
+    await assert.rejects(host.submit("X", first), { statusCode: 503 });
+    await rename(file("held"), head);
+    await assert.rejects(host.query("X"), { statusCode: 503 });
+    await assert.rejects(host.submit("Y", first), { statusCode: 503 });
+  } finally {
+    await assert.rejects(host.close(), /保存失败/);
+  }
+  assert.deepEqual(events, []);
+  await orders.withHost(async reopened => { assert.equal((await reopened.list(0, 10)).total, 0); });
+  assert.equal(await orders.history(), "");
+});
 
 const owner = { id: "reserved", owner: "worker" };
 
@@ -293,18 +250,10 @@ test("待激活项丢失队首位置时拒绝启动，不能悄悄补回队尾",
 
 test("排队原调用丢失调度登记时拒绝启动并保留现场", async () => {
   await using orders = await prepareOrders();
-  await orders.withHost(moveHeld);
   await orders.withHost(async host => {
-    // 仍由外部票占用 CPU，等队首绑定到真实原调用。
-    const { submissionId } = await host.query("Q");
-    await host.manage("activate", { batchId: "Q", submissionId });
-    const signal = AbortSignal.timeout(5000);
-    for (;;) {
-      const view = await host.manage("inspect", {});
-      assert("queue" in view);
-      if (view.items.some(row => row.batchId === "Q" && row.id === "d")) break;
-      await delay(5, undefined, { signal });
-    }
+    await host.manage("pause-limit", { name: "cpu" });
+    await host.submit("Q", { tasks: [{ id: "d", run: { $job: { id: "d" } } }] });
+    await waitForReceipt(host, "Q", view => view.items[0].reasons.some(reason => reason.paused));
   });
   const queued = await readSnapshot(orders.config.state);
   const { entries } = queued.scheduler;

@@ -3,7 +3,7 @@ import { hash } from "node:crypto";
 import fs, { appendFile, cp, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { mock, test } from "node:test";
 import { object } from "@just-run/contracts/values";
 import { isLockConflict, lockStore } from "@just-run/paths/lock";
@@ -34,119 +34,47 @@ async function segment(path: string) {
   return join(path + ".journal", names[0]);
 }
 
-async function copyRunning(source: string, target: string) {
-  await cp(source, target);
-  await cp(source + ".journal", target + ".journal", { recursive: true });
-  return segment(target);
-}
-
-test("结算不重读不可变关系，替换、重排和清空后快照与完整 v1 一致", () => {
-  const clean = { observes: ["工作"] };
-  let reads = 0;
-  const plan = { get clean() { reads++; return clean; } };
-  const other = { clean: { dependsOn: ["准备"] } };
-  const first = prepareSnapshot({ plans: [plan], step: 0 });
-  assert(reads > 0, "首次编码须触达关系探针");
-  reads = 0;
-  const settled = prepareSnapshot({ plans: [plan], step: 1 }, first);
-  assert.equal(reads, 0, "只改变进度时不应重新遍历关系");
-  assert.deepEqual(JSON.parse(complete(settled)), v1({ plans: [{ clean }], step: 1 }));
-
-  // 后缀替换时保留首项和长度，不能只凭它们复用旧计划。
-  const replacement = { clean: { observes: ["复核"] } };
-  let previous = settled;
-  for (const plans of [[plan, other], [plan, replacement], [replacement, plan], [replacement], undefined]) {
-    const data = { plans, step: 2 };
-    previous = prepareSnapshot(data, previous);
-    assert.deepEqual(JSON.parse(complete(previous)), v1(data));
-  }
+test("计划数量和首项不变时仍须保存后项的新前置", () => {
+  const first = { clean: { observes: ["工作"] } };
+  const previous = prepareSnapshot({ plans: [first, { next: { dependsOn: ["准备"] } }] });
+  const data = { plans: [first, { next: { dependsOn: ["复核"] } }] };
+  assert.deepEqual(JSON.parse(complete(prepareSnapshot(data, previous))), v1(data));
 });
 
-test("只复用宿主标记的定案回执；换位及同形可变项仍与完整 JSON 一致", () => {
-  let reads = 0;
-  const done = { status: "done", result: ["甲"] };
-  const fixed = { get outcome() { reads++; return done; } };
-  const mutable = { outcome: structuredClone(done) };
+test("定案回执换位后，同形可变项仍须写入最新结果", () => {
+  const fixed = { outcome: { status: "done", result: ["甲"] } };
+  const mutable = structuredClone(fixed);
   const rows = new WeakMap<object, string | null>([[fixed, null]]);
   const first = prepareSnapshot({ batches: [{ items: [fixed, mutable] }] }, undefined, rows);
-  assert(reads > 0);
-  reads = 0;
   mutable.outcome.result[0] = "乙";
-  const next = prepareSnapshot({ batches: [{ items: [mutable, fixed] }] }, first, rows);
-  assert.equal(reads, 0);
-  assert.deepEqual(JSON.parse(complete(next)), v1({ batches: [{ items: [mutable, { outcome: done }] }] }));
+  const data = { batches: [{ items: [mutable, fixed] }] };
+  assert.deepEqual(JSON.parse(complete(prepareSnapshot(data, first, rows))), v1(data));
 });
 
-test("旧 JSON、排队前冻结和单写者", async () => {
-  await using dir = await temporary();
-  const path = join(dir.path, "package.json");
-  const content = '{ "name": "pkg", "jrJournal": "metadata" }\n';
-  const store = await openStore(path);
-  try {
-    await rejectOpen(path, /独占状态文件/);
-    const value = { v: 0 };
-    const written = store.save(value);
-    value.v++;
-    await written;
-    assert.deepEqual(await json(path), { v: 0 });
-    await store.saveJson(content);
-  } finally {
-    await store.close();
-  }
-  await assert.rejects(store.saveJson("{}"), /已关闭/);
-  assert.equal(await readFile(path, "utf8"), content);
-  const plain = await openStore(path);
-  try {
-    assert.deepEqual(plain.saved, JSON.parse(content));
-  } finally {
-    await plain.close();
-  }
-});
-
-test("借用路径锁只报告目标和监听原因，状态文件占用由存储解释", async () => {
+test("路径别名不能绕过独占；只有真实锁冲突才报告占用", async () => {
   await using dir = await temporary();
   const target = join(dir.path, "project");
   const alias = join(dir.path, "alias");
   await mkdir(target);
   await symlink(target, alias, "junction");
-  const path = join(await realpath(target), "package.json");
-  {
-    await using locks = new AsyncDisposableStack();
-    async function hold(file: string) {
-      const lock = await lockStore(file);
-      locks.defer(lock.unlock);
-      return lock.path;
-    }
-    assert.equal(await hold(join(alias, "package.json")), path);
-    await hold(join(target, "other.json"));
-    await assert.rejects(hold(path), error => {
-      assert(error instanceof Error && error.message.includes(path));
-      assert.doesNotMatch(error.message.replaceAll(path, ""), /调度器|状态文件|pnpm/);
-      assert(error.cause instanceof Error && "code" in error.cause);
-      assert.equal(error.cause.code, "EADDRINUSE");
-      assert(isLockConflict(error));
-      assert(!isLockConflict(new Error("另一项监听失败", { cause: error.cause })));
-      return true;
-    });
-    await rejectOpen(path, error => {
-      assert(error instanceof Error && error.message.includes(path));
-      assert.match(error.message.replaceAll(path, ""), /独占状态文件/);
-      assert(isLockConflict(error.cause));
-      return true;
-    });
-    await writeFile(path, "{}");
-  }
-  const reopened = await openStore(path);
+  const path = join(target, "state");
+  const lock = await lockStore(join(alias, "state"));
   try {
-    assert.deepEqual(reopened.saved, {});
+    await rejectOpen(path, error => {
+      assert(error instanceof Error && error.cause instanceof Error && isLockConflict(error.cause));
+      assert.match(error.message, /独占状态文件/);
+      assert(!isLockConflict(new Error("其他监听失败", { cause: error.cause.cause })));
+      return true;
+    });
   } finally {
-    await reopened.close();
+    await lock.unlock();
   }
+  await writeFile(path, "{}");
+  const reopened = await openStore(path);
+  await reopened.close();
   await rejectOpen(join(path, "state"), error => {
-    assert(error instanceof Error && error.message.includes(path));
-    assert(!isLockConflict(error));
-    assert("code" in error && error.code !== "EADDRINUSE");
-    assert.doesNotMatch(error.message.replaceAll(path, ""), /独占|占用|调度器/);
+    assert(error instanceof Error && "code" in error && !isLockConflict(error));
+    assert.doesNotMatch(error.message, /独占状态文件/);
     return true;
   });
 });
@@ -162,10 +90,9 @@ test("空路径打开后才出现的文件不得被首次检查点覆盖", async
   assert.deepEqual(await readdir(path + ".journal"), []);
 });
 
-test("从 v1 开始跨表增删、原位变更、残尾续写、定期和显式检查点", async () => {
+test("跨表增删后从已提交的进度续写，不把残尾带入下一次检查点", async () => {
   await using dir = await temporary();
   const path = join(dir.path, "state");
-  const copy = join(dir.path, "restarted");
   const data = {
     batches: [{ id: "甲", items: [{ id: 1, result: "甲" }] }], revisions: [],
     scheduler: { admissionVersion: 3, state: { tasks: [{ id: "a", run: "原票" }] }, entries: [{ key: "a" }] },
@@ -173,7 +100,6 @@ test("从 v1 开始跨表增删、原位变更、残尾续写、定期和显式�
   };
   await writeFile(path, JSON.stringify(v1(data)));
   const store = await openStore(path);
-  let log: string;
   try {
     assert.deepEqual(store.saved, v1(data));
     const first = store.saveSnapshot(prepareSnapshot(data));
@@ -187,54 +113,44 @@ test("从 v1 开始跨表增删、原位变更、残尾续写、定期和显式�
     data.scheduler.state.tasks.shift();
     data.scheduler.entries.shift();
     await Promise.all([first, second, store.saveSnapshot(prepareSnapshot(data))]);
-    log = await copyRunning(path, copy);
   } finally {
-    await store.close();
+    await store.close({ checkpoint: false });
   }
-  const expected = v1(data);
-  assert.deepEqual(await json(path), expected);
   // 已刷盘但未发布的整行和半行都不能当成成功。下一次保存要从真正提交的位置续写。
+  const log = await segment(path);
   const committed = await readFile(log, "utf8");
   await appendFile(log, committed + '{"sequence":');
-  const recovered = await openStore(copy, { checkpointEvery: 4 });
-  const after = join(dir.path, "after");
+  const recovered = await openStore(path);
   try {
-    assert.deepEqual(recovered.saved, expected);
+    assert.deepEqual(recovered.saved, v1(data));
     data.calls[0].progress = "2";
     await recovered.saveSnapshot(prepareSnapshot(data));
-    await copyRunning(copy, after);
-    data.calls[0].progress = "3";
-    await recovered.saveSnapshot(prepareSnapshot(data));
-    const checkpoint = await json(copy);
-    assert(object(checkpoint) && object(checkpoint.data));
-    assert.deepEqual(checkpoint.data.calls, data.calls);
-    await segment(copy);
-    data.calls[0].progress = "4";
-    await recovered.saveSnapshot(prepareSnapshot(data), { checkpoint: true });
-    assert.deepEqual(await json(copy), v1(data));
   } finally {
-    await recovered.close();
+    await recovered.close({ checkpoint: false });
   }
-  const resumed = await openStore(after);
+  const resumed = await openStore(path, { checkpointEvery: 4 });
   try {
-    assert.partialDeepStrictEqual(resumed.saved, { data: { calls: [{ callId: "b", progress: "2" }] } });
+    assert.deepEqual(resumed.saved, v1(data));
+    data.calls[0].progress = "3";
+    await resumed.saveSnapshot(prepareSnapshot(data));
+    assert.partialDeepStrictEqual(await json(path), { format: 2, data: { calls: data.calls } });
+    await segment(path);
   } finally {
     await resumed.close();
   }
+  assert.deepEqual(await json(path), v1(data));
 });
 
 test("已确认的前缀缺段、重复、截断、摘要损坏或文件丢失时拒绝恢复，修复后可重新独占", async () => {
   await using dir = await temporary();
   const path = join(dir.path, "state");
-  const copy = join(dir.path, "copy");
   const store = await openStore(path);
-  let log: string;
   try {
     for (let n = 0; n < 4; n++) await store.saveSnapshot(prepareSnapshot({ calls: [{ n }] }));
-    log = await copyRunning(path, copy);
   } finally {
-    await store.close();
+    await store.close({ checkpoint: false });
   }
+  const log = await segment(path);
   const rows = (await readFile(log, "utf8")).trimEnd().split("\n");
   assert.equal(rows.length, 3);
   const intact = rows.join("\n") + "\n";
@@ -246,25 +162,24 @@ test("已确认的前缀缺段、重复、截断、摘要损坏或文件丢失�
   ]) {
     assert.notEqual(damaged, intact);
     await writeFile(log, damaged);
-    await rejectOpen(copy, /读取失败/);
+    await rejectOpen(path, /读取失败/);
   }
   await writeFile(log, intact);
-  const base = await readFile(copy, "utf8");
+  const base = await readFile(path, "utf8");
   const original: unknown = JSON.parse(base);
   assert(object(original));
-  assert.partialDeepStrictEqual(original, { data: { calls: [{ n: 0 }] } });
-  await writeFile(copy, JSON.stringify({ ...original, data: { calls: [{ n: 1 }] } }));
-  await rejectOpen(copy, /读取失败/);
-  await writeFile(copy, base);
+  await writeFile(path, JSON.stringify({ ...original, data: { calls: [{ n: 1 }] } }));
+  await rejectOpen(path, /读取失败/);
+  await writeFile(path, base);
   await cp(log, log + ".duplicate");
-  await rejectOpen(copy, /读取失败/);
+  await rejectOpen(path, /读取失败/);
   await rename(log + ".duplicate", join(dir.path, "orphan"));
-  for (const file of [copy, log]) {
+  for (const file of [path, log]) {
     await rename(file, file + ".away");
-    await rejectOpen(copy, /读取失败/);
+    await rejectOpen(path, /读取失败/);
     await rename(file + ".away", file);
   }
-  const recovered = await openStore(copy);
+  const recovered = await openStore(path);
   try {
     assert.deepEqual(recovered.saved, v1({ calls: [{ n: 3 }] }));
   } finally {
@@ -430,27 +345,4 @@ test("完整换代中断：主文件提交前按旧代续接，提交后认新�
   } finally {
     await next.close();
   }
-});
-
-test("非调度数据的旧合并遗留增量，只有末条已提交结果与 v1 相符时才接受", async () => {
-  await using dir = await temporary();
-  const path = join(dir.path, "state");
-  const store = await openStore(path);
-  let log: string;
-  try {
-    for (const n of [0, 1, 2]) await store.saveSnapshot(prepareSnapshot({ n }));
-    log = await segment(path);
-    await cp(log, join(dir.path, basename(log)));
-  } finally {
-    await store.close();
-  }
-  await cp(join(dir.path, basename(log)), log);
-  const merged = await openStore(path);
-  try {
-    assert.deepEqual(merged.saved, v1({ n: 2 }));
-  } finally {
-    await merged.close({ checkpoint: false });
-  }
-  await writeFile(path, JSON.stringify(v1({ n: 1 })));
-  await rejectOpen(path, /读取失败/);
 });

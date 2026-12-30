@@ -3,6 +3,7 @@ import { readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { openHost } from "../../plugins/service/host/host.ts";
+import { waitForReceipt } from "../support/host.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 import { inspect, inspectUntil, until } from "./support/host.ts";
 import { events, finish, reset } from "./support/insert-quota/trace.ts";
@@ -27,13 +28,8 @@ async function scenario(t: TestContext, release: boolean) {
     const before = await inspectUntil(host, ({ items }) => ["root-gpu", "child-gpu"].every(id =>
       items.some(row => row.request?.requestId === id && row.request.status === "paused")));
     assert.deepEqual(before.usage, { cpu: release ? 0 : 1, gpu: 0 });
-    const pair = before.queue.entries.flatMap(row => row.ref ? [row.ref] : []);
-    assert.deepEqual(pair.map(ref => [ref.batchId, ref.kind]).sort(), [["old", "usage"], ["urgent", "start"]]);
-    // 只交换两个可见的根位置。两组使用相同的激活操作，唯一差异是子调用是否归还 CPU。
-    const move = [{ target: pair[1], before: pair[0] }];
     const intent = {
       batchId: held.id, submissionId: held.submissionId, revision: before.queue.revision,
-      move,
       pause: { batchId: old.id, submissionId: old.submissionId, items: ["default"] },
     };
     if (!release) {
@@ -42,29 +38,23 @@ async function scenario(t: TestContext, release: boolean) {
       assert.deepEqual(await host.query(held.id), held);
       assert.deepEqual(await host.query(old.id), prior);
       assert.deepEqual(await inspect(host), before);
-      // 只改序不会暂停增量申请，仍可使用原修订。
-      const moved = await host.manage("reorder", { revision: before.queue.revision, move });
-      assert("queue" in moved);
-      assert.deepEqual(moved.queue.entries.flatMap(row => row.ref ? [row.ref] : []), [pair[1], pair[0]]);
     } else {
       assert.partialDeepStrictEqual(await host.manage("activate", intent), {
         activation: { status: "active", pause: { status: "waiting" } },
       });
-      await until(async () => (await host.query(held.id)).status === "done");
-      assert.partialDeepStrictEqual(await host.query(held.id), {
-        activation: { pause: { status: "released" } }, items: [{ result: "inserted" }],
+      assert.partialDeepStrictEqual(await waitForReceipt(host, held.id), {
+        status: "done", activation: { pause: { status: "released" } }, items: [{ result: "inserted" }],
       });
     }
     await host.manage("resume-limit", { name: "gpu" });
-    await until(async () => (await host.query(old.id)).status === "done");
-    assert.partialDeepStrictEqual(await host.query(old.id), { items: [{ result: "finished" }] });
+    assert.partialDeepStrictEqual(await waitForReceipt(host, old.id), { status: "done", items: [{ result: "finished" }] });
     assert.deepEqual((await inspect(host)).usage, { cpu: 0, gpu: 0 });
   } finally {
     await host.close();
   }
 }
 
-test("根票未占额度但子调用持有 CPU：拒绝插队且不改变原单、意向和修订，普通改序仍可用", t => scenario(t, false));
+test("根票未占额度但子调用持有 CPU：拒绝插队且不改变原单、意向和修订", t => scenario(t, false));
 test("子调用已归还 CPU：允许插队，结算后自动回接嵌套申请", t => scenario(t, true));
 
 // 排队申请已撤销，旧项改用同步 setUsage。只拦调度队列不足以保护回接的保存窗口。

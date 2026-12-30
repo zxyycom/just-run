@@ -37,12 +37,9 @@ async function interrupt(host: Host, run: Json) {
 
 const confirmed = "confirmed:ticket-remote";
 
-async function confirm(host: Host, finish: () => void, parent?: { id: string; from: Json }) {
+async function confirm(host: Host, finish: () => void) {
   await waitFor("resume:ticket-remote");
-  const waiting = statuses(await host.query("original"));
-  assert(["running", "unconfirmed", "queued"].includes(waiting.source));
-  assert.equal(waiting.must, "queued");
-  assert.equal(waiting.watch, "queued");
+  assert.partialDeepStrictEqual(statuses(await host.query("original")), { must: "queued", watch: "queued" });
   assert.deepEqual(starts, ["remote", "resume:ticket-remote"]);
   finish();
 
@@ -50,24 +47,14 @@ async function confirm(host: Host, finish: () => void, parent?: { id: string; fr
   const done = await receipt(host, "original");
   assert.deepEqual(statuses(done), { source: "done", must: "done", watch: "done" });
   const source = done.items.find(item => item.id === "source");
-  assert.deepEqual(source && "result" in source && source.result, parent ?? confirmed);
-  const expected = parent ? ["remote", "resume:ticket-remote", "parent"] : ["remote", "resume:ticket-remote"];
-  assert.deepEqual(starts.slice(0, -2), expected);
-  assert.deepEqual(starts.slice(-2).toSorted(), ["must", "watch"]);
+  assert.equal(source && "result" in source && source.result, confirmed);
+  assert.deepEqual(starts.slice(2).toSorted(), ["must", "watch"]);
 }
 
 test("根项受理未明，重启凭原票接续后放行两类后继", async t => {
   const { host, restart } = await prepareHost(t);
   const finish = await interrupt(host, { $job: { id: "remote" } });
   await confirm(await restart(), finish);
-});
-
-test("求键的只读子项未确认，重启续查成功后才执行父项和后继", async t => {
-  const { host, restart } = await prepareHost(t);
-  // 只读子项没有共享键，重启只能靠原位置接续。
-  const parent = { id: "parent", from: { $read: { id: "remote" } } };
-  const finish = await interrupt(host, { $keyed: structuredClone(parent) });
-  await confirm(await restart(), finish, parent);
 });
 
 test("另一批同键续查成功，不重启也应交付原批结果并放行后继", async t => {

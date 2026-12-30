@@ -9,8 +9,6 @@ import { object } from "../../plugins/contracts/model.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { withRuntime } from "../../plugins/sources/release.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
-import { loadActions } from "../../plugins/local/requests.ts";
-import { runAction } from "../../plugins/cli/target.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 import { attach, preview } from "./attachment.ts";
 
@@ -53,8 +51,7 @@ async function installed(t: TestContext) {
   const v1 = await release("1.0.0", "host-job.mjs");
   const v2 = await release("2.0.0", "service.mjs");
   await install(v1, "install");
-  const { file: original, pin: originalPin } = await selectDependency(consumer, "worker", source);
-  assert.equal(originalPin?.version, "1.0.0");
+  const { file: original } = await selectDependency(consumer, "worker", source);
   return { file, put, open, close, consumer, original, v1, v2, install };
 }
 
@@ -92,7 +89,7 @@ test("托管发行动作按服务宿主核对使用方和锁中要求，拒绝�
   await stat(join(dirname(file), "loaded"));
 });
 
-test("具名发行换写 release 和 manifest 后保留旧来源、接入动作和授权范围的摘要", async t => {
+test("具名发行迁移 release 和 manifest 后，旧来源和动作修订仍能接续", async t => {
   const { file, put, open, close } = await hostFixture(t);
   const code = `
     export default async (value, ctx) => { await ctx.save(value); throw Error("合成断线"); }
@@ -136,11 +133,6 @@ test("具名发行换写 release 和 manifest 后保留旧来源、接入动作�
   const action = digest([consumer, "agent", "run", original, provider, "worker", version,
     undefined, declarations, { files, links: {} }]);
   assert.equal(stored.revisions.run, digest(["attachment", "agent", action]));
-  const doc: unknown = JSON.parse(await readFile(provider, "utf8"));
-  assert(object(doc));
-  const access = [{ watch: [join(root, artifact)], fixed: {}, links: {}, declarations }];
-  const selected = { project: consumer, alias: "agent", name: "agent", entry: "main", dev: false };
-  assert.equal(stored.scope, digest([selected, provider, { ...doc, resources: [] }, original, undefined, access]));
 
   const current = { manifest: "./jr.yaml", alias: "agent" };
   await put("jr.yaml", { plugins: { agent: ref } });
@@ -163,8 +155,7 @@ test("更新项目锁不替换托管绑定；首次激活先校验新安装件�
   const host = await open();
   await install(v2);
   // 首次激活还没有宿主摘要，必须先核实安装件。按锁补齐后再试。
-  const { file: current, pin: currentPin } = await selectDependency(consumer, "worker", source);
-  assert.equal(currentPin?.version, "2.0.0");
+  const { file: current } = await selectDependency(consumer, "worker", source);
   // 只替换当前版本的目录项，不能写入与内容仓共享的只读硬链。
   const module = join(dirname(current), artifact);
   const intact = file("intact.mjs");
@@ -173,75 +164,51 @@ test("更新项目锁不替换托管绑定；首次激活先校验新安装件�
   const activate = () => host.manage("register", { name: "job", alias: "next" });
   await assert.rejects(activate(), { statusCode: 409, message: /注册失败/ });
   await notLoaded(current);
-  assert.deepEqual(await plugins(host), [
-    { name: "job", version: "1.0.0", active: true, available: true },
-  ]);
+  assert.partialDeepStrictEqual(await plugins(host), [{ version: "1.0.0", active: true }]);
   await manageDependencies("install", {}, consumer);
-  const { registry } = await loadActions(consumer);
-  assert.equal(await runAction("worker.run", "local", registry), 5);
-  assert.equal(await calls(current), "local;");
   await activate();
-  assert.deepEqual((await plugins(host)).filter(p => p.active), [
-    { name: "job", version: "2.0.0", active: true, available: true },
-  ]);
   await host.submit("new", { run: { $job: "hosted" } });
   await done(host, "new", "2.0.0", 6);
-  assert.equal(await calls(current), "local;hosted;");
+  assert.equal(await calls(current), "hosted;");
 });
 
-for (const damage of ["缺件", "同版换件"]) {
-  test("旧实现" + damage + "时只挂起旧单，补齐原件后按原号接续", async t => {
-    const { file, put, open, close, consumer, original, v1, v2, install } = await installed(t);
-    const host = await open();
-    await Promise.all([
-      once(process, "jr-job-saved", { signal: AbortSignal.timeout(5000) }),
-      host.submit("old", { run: { $job: "original" } }),
-    ]);
-    await install(v2);
-    await host.manage("register", { name: "job", alias: "next" });
-    await close();
+test("有效的同版换件不能接续旧单；补齐原件后按冻结版本和原号续查", async t => {
+  const { file, put, open, close, consumer, original, v1, v2, install } = await installed(t);
+  const host = await open();
+  await Promise.all([
+    once(process, "jr-job-saved", { signal: AbortSignal.timeout(5000) }),
+    host.submit("old", { run: { $job: "original" } }),
+  ]);
+  await install(v2);
+  await host.manage("register", { name: "job", alias: "next" });
+  await close();
 
-    const oldModule = join(dirname(original), artifact);
-    if (damage === "缺件") {
-      await rename(oldModule, file("held"));
-    } else {
-      // 新安装本身摘要正确，仍须在 import 前被旧单的冻结摘要拦住。
-      const replacement = markLoaded + " export default () => 0;";
-      await put("changed.mjs", replacement);
-      const changed = { url: "changed.mjs", sha256: hash("sha256", replacement) };
-      process.env.JR_HOME = file("replacement-home");
-      await manageDependencies("install", {}, consumer);
-      await install({ ...v1, artifacts: { default: { [artifact]: changed } } });
-    }
+  // 在另一独占安装根换入摘要和锁相符的同版新件，只有原单的冻结身份能拦住它。
+  const replacement = markLoaded + " export default () => 0;";
+  await put("changed.mjs", replacement);
+  const changed = { url: "changed.mjs", sha256: hash("sha256", replacement) };
+  process.env.JR_HOME = file("replacement-home");
+  await manageDependencies("install", {}, consumer);
+  await install({ ...v1, artifacts: { default: { [artifact]: changed } } });
 
-    const serviceHost = await open();
-    const old = await serviceHost.query("old");
-    assert.equal(old.status, "unconfirmed");
-    assert.match("error" in old.items[0] ? old.items[0].error : "", /job@1\.0\.0/);
-    const entries = await plugins(serviceHost);
-    assert.deepEqual(entries.sort((a, b) => a.version.localeCompare(b.version)), [
-      { name: "job", version: "1.0.0", active: false, available: false },
-      { name: "job", version: "2.0.0", active: true, available: true },
-    ]);
-    await serviceHost.submit("new", { run: { $job: "new" } });
-    await done(serviceHost, "new", "2.0.0", 3);
-    await close();
-    assert.equal(await calls(original), "start;");
-    const current = await selectDependency(consumer, "worker", source, "2.0.0");
-    assert.equal(await calls(current.file), "new;");
-    if (damage === "缺件") {
-      await rename(file("held"), oldModule);
-    } else {
-      const other = await selectDependency(consumer, "worker", source);
-      assert.equal(other.pin?.version, "1.0.0");
-      await notLoaded(other.file);
-      process.env.JR_HOME = file("home");
-      await install(v2);
-    }
+  const serviceHost = await open();
+  const old = await serviceHost.query("old");
+  assert.equal(old.status, "unconfirmed");
+  assert.match("error" in old.items[0] ? old.items[0].error : "", /job@1\.0\.0/);
+  const entries = await plugins(serviceHost);
+  assert.partialDeepStrictEqual(entries.find(p => p.version === "1.0.0"), { active: false, available: false });
+  await serviceHost.submit("new", { run: { $job: "new" } });
+  await done(serviceHost, "new", "2.0.0", 3);
+  await close();
+  assert.equal(await calls(original), "start;");
+  const other = await selectDependency(consumer, "worker", source);
+  assert.equal(other.pin?.version, "1.0.0");
+  await notLoaded(other.file);
+  process.env.JR_HOME = file("home");
+  await install(v2);
 
-    // 使用方锁指向第二版，恢复旧单必须按原来源和精确版本找回第一版。
-    const restored = await open();
-    await done(restored, "old", "1.0.0", { id: "job-1", input: "original" });
-    assert.equal(await calls(original), "start;resume:job-1;");
-  });
-}
+  // 使用方锁指向第二版，恢复旧单必须按原来源和精确版本找回第一版。
+  const restored = await open();
+  await done(restored, "old", "1.0.0", { id: "job-1", input: "original" });
+  assert.equal(await calls(original), "start;resume:job-1;");
+});

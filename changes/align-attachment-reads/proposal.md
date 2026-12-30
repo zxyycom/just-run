@@ -28,4 +28,4 @@
 
 ## Affected Owners
 
-[附件存储](../../plugins/service/state/blobs.ts)、[服务路由](../../plugins/service/server.ts)、[客户端](../../plugins/service/client.ts)、[文件交接](../../plugins/service/docs/requests/files.md)及[输入测试](../../tests/execution/inputs.test.ts)。
+[附件存储](../../plugins/service/state/blobs.ts)、[服务路由](../../plugins/service/server.ts)、[客户端](../../plugins/service/client.ts)、[文件交接](../../plugins/service/docs/requests/files.md)、[附件回环测试](../../tests/service/attachment-reads.test.ts)及[输入测试](../../tests/execution/inputs.test.ts)。

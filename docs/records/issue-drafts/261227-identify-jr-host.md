@@ -30,7 +30,7 @@
 
 ### 切换前哪些短命令已经受影响？
 
-[同一版本的两组对照](../investigations/261230-reproduce-global-command-links.md)复现了选错命令和移除后链接残留。两项修复可以独立验收：
+[同一版本的两组对照](../investigations/261230-reproduce-global-command-links.md)复现了选错命令和移除后链接残留。两项修复均已在 Linux 隔离环境验证：
 
-- `bind-global-command-entry`：新建链接由[宿主提供全局分派入口](../decisions/261230-bind-links-to-global-dispatch.md)，项目有同名命令时仍核对实际提供方。
-- `preserve-global-link-ownership`：[按实际目标保护全局写入](../decisions/261230-verify-global-install-targets.md)，用归属证据判断能否撤销失效链接。
+- [宿主提供全局分派入口](../decisions/261230-bind-links-to-global-dispatch.md)。普通包两个 bin 新建的短命令都调用全局工具，即使当前项目也导出了可成功执行的 `exec`。旧链接仍固定原入口，按[命令链接说明](../../../plugins/install/docs/commands.md#管理独立命令)核对后重建。
+- [按实际目标保护全局写入](../decisions/261230-verify-global-install-targets.md)。显式项目写入指向全局目录时被拒绝。绑定丢失时，接入另一来源也可能让旧脚本按别名执行新工具，因此要[核对原绑定和完整脚本](../../../tests/installation/global-link-ownership.test.ts)。恢复同一来源后，原短命令可再次运行。

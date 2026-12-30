@@ -58,6 +58,8 @@ jr --help
 
 `check` 返回 JSON。先看 `entry`（实际启动文件的绝对路径）和 `jr`（本次 JR 宿主版本）。只有 `jr` 命令时，在项目外运行 `jr check`。
 
+[普通 Node 包](../../docs/composition/tools.md#使用项目安装的-jr)的两个入口分别报告各自的启动文件。在项目外用 `jr link` 或 `global-jr link` [为源码或包创建短命令](../install/docs/commands.md#管理独立命令)，新链接都用同包的 `global-jr` 分派。
+
 **要换宿主版本，运行目标版本的入口。** 同一入口下，切换 `JR_HOME` 改变全局环境，[`--version`](../install/docs/releases.md#临时试用) 临时选择发行依赖，两者都不替换命令宿主。
 
 | 启动方式 | `jr` 的来源 | 查找随版资料的位置 |
@@ -117,5 +119,10 @@ JS
 
 挂载 [`check`](jr.yaml) 时，须由能[确认版本](#检查运行环境)的 JR 入口启动，并在 `options.node` 提供有效的 Node.js 版本范围。
 
-直接调用 `runEnvironment` 时，第四个参数可传 `{ launcherEntry, sourceManifest, launcherOptions }`。
-自检据此定位入口和资料，并读取 `launcherOptions.node`。这些参数不设置 JR 宿主版本。
+直接调用 `runEnvironment` 时，第四个参数可传 `{ launcherEntry, sourceManifest, launcherOptions, globalLauncherEntry }`：
+
+- `launcherEntry` 是本次实际启动文件。自检据此和 `sourceManifest` 定位入口与资料，读取 `launcherOptions.node`。这些参数不设置 JR 宿主版本。
+- `globalLauncherEntry` 是供源码或包短命令使用的全局分派入口。`startSource(file, { globalLauncherEntry })` 也接受它。
+  传入 Node 可直接运行的绝对路径；复用自身时，确认该文件在 `JR_INVOKED_AS=global-jr` 下能全局分派 `exec`。
+
+启动器不从文件名或 PATH 推断全局入口。宿主未提供时，可改用[固定了入口的管理动作](../manager/README.md#指定写入目标)，或[直接调用 Install](../install/docs/commands.md#从请求或-node-宿主管理链接)。

@@ -26,6 +26,13 @@
 
 两个入口的 `options.node` 都取自[根包](../../package.json)的 `engines.node`，供 `launcher#cli` 的 [`check`](../../plugins/launcher/check.ts) 用 semver 校验。`guide#cli` 挂载的 [`skill`](../../skills/just-run/jr.yaml) 则输出随版使用说明。
 
+[Launcher](../../plugins/launcher/start.ts) 把本次启动文件 `launcherEntry` 留给自检和资源定位。给源码或包[创建短命令](../../plugins/install/docs/commands.md#管理独立命令)时，宿主另传 `globalLauncherEntry`：
+
+- [普通包的两个 bin](../../scripts/prepare-node-project.ts) 都指定同包的 `bin/global-jr.js`。复用 `bin/jr.js` 会重设调用名，可能误调项目的 `exec`。
+- [源码主入口](../../plugins/launcher/main.ts)指定自身。[共用单文件](../../plugins/build/composition.ts)提供启动配置，Launcher 能确认 JR 版本且 `global-jr` 选用 `global` 时，才从该配置选取单文件自身。
+
+[Manager](../../plugins/manager/index.ts) 优先选[随版动作](../../scripts/tool-actions.ts)固定的 `import.meta.jrLauncher`，否则选宿主的 `globalLauncherEntry`。所选路径传给 Install 的 `launcherEntry`。
+
 ## 追踪一条公开命令
 
 以 `run` 为例。[准备源码环境](../development/setup.md#从本仓运行)后，在 JR 根目录比较帮助、[公开入口及绑定](../../plugins/manager/docs/query.md#读取查询结果)和[展开的清单](../../plugins/manager/docs/query.md#读取展开后的清单)：
@@ -56,7 +63,8 @@ bun run just-run inspect plugins/local/jr.yaml
   跨清单查询和调用都由 Sources [定位依赖](../../plugins/sources/source.ts)，涉及发行版本时核对[发行契约](../../plugins/sources/release.ts)和[本地锁与缓存](../../plugins/sources/cache.ts)。
 - **搜索**：[Manager](../../plugins/manager/search.ts) 用 Declarations [列出入口](../../plugins/declarations/discovery.ts)，按别名合并声明。
   一次搜索复用 [Capabilities 的 `capabilityMatcher`](../../plugins/capabilities/README.md#在-node-中匹配) 逐项匹配，由 Manager [按状态筛选](../../plugins/manager/docs/search.md#读懂匹配结果)。点查动作才由 Actions [读取契约](../../plugins/actions/read.ts)。
-- **安装**：Manager 把依赖变更和命令部署交给 [Install](../../plugins/install/install.ts)，包操作再交给 [pnpm](../../plugins/pnpm/pnpm.ts)。从受信作者目录安装时，Manager 还提供[内置构建与本地发行](../../plugins/build/author.ts)，不分派作者的同名请求。
+- **安装**：Manager 解析使用方，[Install](../../plugins/install/install.ts) 核对清单所在目录，防止项目写入共用全局锁和包目录。全局变更按原绑定和完整脚本协调受影响的链接。
+  包操作交给 [pnpm](../../plugins/pnpm/pnpm.ts)；从受信作者目录安装时，Manager 提供[内置构建与本地发行](../../plugins/build/author.ts)，不分派作者的同名请求。
 - **设置**：根清单另挂 [`settings#cli`](../../plugins/manager/settings.yaml)。Manager [发现设置声明](../../plugins/manager/settings-discovery.ts)，`--in` 选项目，`--scope` 选写入层。管理命令不执行取值请求，使用设置的入口调用 [Settings 取值](../../plugins/settings/docs/requests.md)。
 
 ## 维护作者请求

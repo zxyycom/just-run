@@ -2,7 +2,7 @@
 title: 让宿主明确提供短命令的全局分派入口
 id: 261230-bind-links-to-global-dispatch
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-30T06:05:15Z
 purpose: 从任意项目运行已部署的短命令时，仍由选定的全局环境执行
 background: 普通包的两个入口会各自重设调用名，记录创建时的入口可能让短命令误用项目命令

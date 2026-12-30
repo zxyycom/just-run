@@ -39,7 +39,8 @@ run: {$manage.deps: {in: ., alias: manage}}
 
 ## 指定写入目标
 
-下表的动作和 Manager 同名函数都必须传 `in: <使用方目录>` 或 `global: true`，二选一。`global: false` 无效，`in` 不能指向全局目录。先[核对写入范围和授权](../install/README.md#获得写入授权后选入口)，全局写入须单独授权。
+下表的动作和 Manager 同名函数都必须传 `in: <使用方目录>` 或 `global: true`，二选一。`global: false` 无效。
+`in` 不能指向全局目录，包括通过目录链接指向它。确认[获准写入全局](../install/README.md#获得写入授权后选入口)后，去掉 `in`，改传 `global: true`。
 
 | 动作 | 本地输入示例 | 效果 |
 | --- | --- | --- |
@@ -54,7 +55,12 @@ run: {$manage.deps: {in: ., alias: manage}}
 
 动作返回[安装结果](../install/docs/dependencies.md#核对安装结果)，失败抛错。要把返回的别名交给下一步，见[接入后按别名查询](../../docs/composition/tools.md#接入后按别名查询)。
 
-管理全局链接用 [`link`、`unlink`](../install/docs/commands.md#从请求或-node-宿主管理链接)，调整用户 PATH 用 [`setup`](../install/docs/commands.md#选择路径配置)。两类改动分别授权，三个动作都不接受 `in`。临时 `JR_HOME` 不隔离用户 PATH 或默认启动文件。
+**全局链接**：例如[笔记工具](../install/docs/commands.md#管理独立命令)已全局接入，获准建链后用 `run: {$manage.link: {target: notes}}`，核对 `result.file`、`result.names` 和 `result.inPath`。
+只撤链接时换为 `$manage.unlink`。两者都按命令名操作，失败抛错。
+
+为源码或包建链时，完整安装的管理动作固定使用动作提供方的 JR。未固定入口的动作和命令用[当前宿主声明的全局入口](../launcher/README.md#让源码和制品共用启动策略)。缺少入口时，可用目标安装的 `global-jr link notes`，或[直接调用 Install](../install/docs/commands.md#从请求或-node-宿主管理链接)。
+
+调整用户 PATH 用 [`setup`](../install/docs/commands.md#选择路径配置)。链接和 PATH 分别授权，三个动作都不接受 `in`。临时 `JR_HOME` 不隔离用户 PATH 或默认启动文件。
 
 ## 准备源码依赖
 

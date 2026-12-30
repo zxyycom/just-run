@@ -149,7 +149,7 @@ assert.equal(await readFile(join(app, "jr.lock"), "utf8"), lock);
 console.log("临时安装、跨目录恢复、全局管理与显式项目查询通过");
 
 // 两个启动器须覆盖继承的入口名；撤销 jr 后仍可经 global-jr 调用全局命令。
-function linked(name: "jr" | "global-jr", ...args: string[]) {
+function linked(name: "jr" | "global-jr" | "hello", ...args: string[]) {
   const entry = relative(sub, bin(name));
   return execFileSync(windows ? process.env.ComSpec! : entry, windows ? ["/d", "/c", entry, ...args] : args, {
     cwd: sub, env: { ...env, JR_INVOKED_AS: "undeclared-entry" },
@@ -160,9 +160,13 @@ manage("use", release);
 manage("link", "jr");
 assert(!existsSync(bin("global-jr")));
 manage("link", "global-jr");
+// 让共用单文件从项目外的普通入口建链，再到没有 exec 的项目内执行。
+jr(lab.path, "link", "hello");
 await writeFile(join(app, "jr.yaml"), "plugins: {tool: ../sample.yaml}\nexports: {cli: {here: ./here.mjs}}\n");
 await writeFile(join(app, "here.mjs"), "console.log('local')");
 assert.equal(linked("jr", "here"), "local");
+assert.equal(linked("hello", "say"), "from source");
+manage("unlink", "hello");
 assert.equal(linked("global-jr", "exec", "--in", "..", "--from", "tool", "--", "sample"), "enabled");
 manage("unlink", "jr");
 assert(!existsSync(bin("jr")));

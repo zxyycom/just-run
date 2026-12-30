@@ -442,11 +442,14 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, d
     const { name, tree: spec, runtime, launches, defaultCli } = entry.tree;
     const selected = launches ? defaultCli : name;
     const setup: string[] = [];
+    if (launches || runtime?.start) {
+      const entries = launches ?? new Map([[name, runtime?.options]]);
+      const args = Object.fromEntries([...entries].map(([key, options]) => [key, options ? [options] : []]));
+      setup.push(`const launches = ${literal(args)};`);
+    }
     if (launches) {
       // 按导出名取启动参数，不能把未知入口默认为第一个声明。
-      const args = Object.fromEntries([...launches].map(([key, options]) => [key, options ? [options] : []]));
-      setup.push(`const launches = ${literal(args)};`,
-        `if (!entry || !Object.hasOwn(launches, entry)) {
+      setup.push(`if (!entry || !Object.hasOwn(launches, entry)) {
           console.error("找不到启动入口：" + (entry || "请指定 JR_INVOKED_AS 或声明 defaultCli"));
           process.exit(1);
         }`);
@@ -454,11 +457,12 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, d
     const invoke = `args => runCommand(displayName, ${literal(spec)}, args, invoke)`;
     if (runtime?.start) {
       const load = await writeBranch(main + ".launch.js", `import {start} from ${quote(runtime.start)}; export default start;`);
-      // 入口名属于命令上下文；自定义 start 只接收回调和清单中显式给出的选项。
-      const command = defaultCli ? `Object.assign(${invoke}, { defaultCli: ${quote(defaultCli)} })` : invoke;
-      const options = launches ? ", ...launches[entry]" : runtime.options ? ", " + literal(runtime.options) : "";
+      // 装配方只提供本文件支持的启动方式；各 start 自行解释选项。单入口不按调用名切换。
+      const context = defaultCli ? `defaultCli: ${quote(defaultCli)}, ` : "";
+      const command = `Object.assign(${invoke}, { ${context}standalone: { file: import.meta.filename, options: name => launches[name]?.[0] } })`;
+      const options = launches ? "entry" : quote(name);
       setup.push(`const {default: start} = await ${load};`,
-        `await start(${command}${options});`);
+        `await start(${command}, ...launches[${options}]);`);
     } else {
       setup.push(`writeTerminal(await (${invoke})(process.argv.slice(2)));`);
     }

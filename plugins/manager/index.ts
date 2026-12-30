@@ -29,12 +29,13 @@ function targetFile(directory: unknown, global: unknown, allowNode = false) {
 declare const __JR_FIXED_MINI__: true;
 async function managementHost(operation: ManagementOperation) {
   const configured = (import.meta as ImportMeta & { jrLauncher?: unknown }).jrLauncher;
-  const launcherEntry = typeof configured === "string" ? configured : invocation.getStore()?.launcherEntry;
+  const host = invocation.getStore();
+  const launcherEntry = typeof configured === "string" ? configured : host?.globalLauncherEntry;
   let resources = typeof configured === "string" ? dirname(configured) : undefined;
-  if (!resources && launcherEntry && (operation === "install" || operation === "add")) {
-    const description = await readDescription(launcherEntry, "global-jr", []);
+  if (!resources && host?.launcherEntry && (operation === "install" || operation === "add")) {
+    const description = await readDescription(host.launcherEntry, "global-jr", []);
     if (description?.provider === "just-run" && description.resources.includes("packages/bundled.json")) {
-      resources = dirname(await realpath(launcherEntry));
+      resources = dirname(await realpath(host.launcherEntry));
     }
   }
   const buildAuthor = typeof __JR_FIXED_MINI__ === "undefined"

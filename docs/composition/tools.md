@@ -93,6 +93,8 @@ global-jr show after --in plugins/time --kind action
 | [预览或执行请求](invocation.md#从目录找到入口) | `global-jr preview --in . count.yaml`，执行换成 `run` | 用最近清单的动作 |
 | [查设置](../../plugins/settings/README.md#找到插件和可填字段) | `global-jr settings list --in .` | 查全局设置声明；写入层另由 `--scope` 指定 |
 
+**写入依赖时**，`--in` 不能指向 `JR_HOME` 或它的目录别名。获准改动全局依赖后，用 `global-jr` 并省略 `--in`。从请求或 Node 写入时，按[各入口的约定](../../plugins/install/README.md#获得写入授权后选入口)选择全局。
+
 ## 接入工具
 
 在使用方根目录用 `global-jr deps --in .` 查直接依赖。已接入的工具可[按别名调用](../../plugins/manager/docs/query.md#调用直接依赖的命令)。要改动依赖，先[核对来源、联网和写入权限](../../plugins/install/README.md#获得写入授权后选入口)。

@@ -1,9 +1,11 @@
 import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, readFile, stat, symlink } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, readFile, stat, symlink } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { invocation } from "../../plugins/cli/invocation.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { findDependencySource } from "../../plugins/sources/source.ts";
 import { add, deps, inspect, install, link, remove, setup, show, unlink, update } from "../../plugins/manager/index.ts";
@@ -49,7 +51,7 @@ test("管理动作选择明确目标、返回可查询数据并保留全局隔�
   assert.partialDeepStrictEqual(await deps({ global: true }), [{ alias: "sample" }]);
 });
 
-test("全局接入、创建链接与撤销分别生效", async t => {
+test("全局接入、建链与撤销分别生效，Node 指定的宿主按原路径执行", async t => {
   const { file, home, put } = await projectWorkspace(t);
   await put("tool/jr.yaml", { name: "sample", exports: { cli: { hello: "./hello.mjs" } } });
   await put("tool/hello.mjs", 'console.log("hello");');
@@ -58,18 +60,56 @@ test("全局接入、创建链接与撤销分别生效", async t => {
   await assert.rejects(link({ target: "hello", in: file("tool") }), /不支持字段 in/);
   await assert.rejects(link({ target: "hello", global: false }), /全局环境/);
   await assert.rejects(stat(path), { code: "ENOENT" });
-  await assert.rejects(link({ target: "hello" }), /JR 启动入口/);
-  await assert.rejects(manageDependencies("link", { target: "hello" }), /JR 启动入口/);
-  await assert.rejects(stat(path), { code: "ENOENT" });
-  const linked = await manageDependencies("link", { target: "hello" }, { launcherEntry: cli });
+  await assert.rejects(link({ target: "hello" }), /hello.*launcherEntry/);
+  await assert.rejects(manageDependencies("link", { target: "hello" }), /hello.*launcherEntry/);
+  await assert.rejects(lstat(path), { code: "ENOENT" });
+  const launcherEntry = await put("host/fixed.mjs",
+    `console.log("fixed host"); await import(${JSON.stringify(pathToFileURL(cli).href)});`);
+  await put("host/global-jr.js", 'console.log("other host");');
+  const linked = await manageDependencies("link", { target: "hello" }, { launcherEntry });
   assert.partialDeepStrictEqual(linked, { file: path });
   const invoked = spawnSync(windows ? process.env.ComSpec! : path,
     windows ? ["/d", "/c", path] : [], { encoding: "utf8", timeout: 45_000, env: { ...process.env, JR_HOME: home } });
   assert.equal(invoked.status, 0, invoked.stderr);
-  assert.equal(invoked.stdout.trim(), "hello");
+  assert.deepEqual(invoked.stdout.trim().split(/\r?\n/), ["fixed host", "hello"]);
   await unlink({ target: "hello" });
   await assert.rejects(stat(path), { code: "ENOENT" });
   assert.partialDeepStrictEqual(await deps({ global: true }), [{ alias: "sample" }]);
+});
+
+test("普通启动路径、相邻 bin 和调用名都不能替宿主声明全局入口", async t => {
+  const { home, put, cleanup } = await projectWorkspace(t);
+  await put("home/jr.yaml", { plugins: { sample: "../tool/jr.yaml" } });
+  await put("tool/jr.yaml", { exports: { cli: { hello: "./hello.mjs" } } });
+  await put("tool/hello.mjs", 'console.log("hello");');
+  const launcherEntry = await put("bin/jr.js", 'console.log("jr");');
+  await put("bin/global-jr.js", 'console.log("global-jr");');
+  const env = process.env;
+  cleanup.defer(() => { process.env = env; });
+  process.env = { ...env, JR_INVOKED_AS: "global-jr", JR_CLI: "global-jr" };
+  await assert.rejects(invocation.run({ launcherEntry }, () => link({ target: "hello" })), /hello.*launcherEntry/);
+  await assert.rejects(lstat(launcher(home, "hello")), { code: "ENOENT" });
+});
+
+test("包命令拒绝不可用或不安全的入口及自定义全局命令树，失败不留下链接", async t => {
+  const { home, file, put } = await projectWorkspace(t);
+  const plugins = { sample: { package: "tool" } };
+  await put("home/jr.yaml", { plugins });
+  await put("home/package.json", { dependencies: { tool: "1.0.0" } });
+  await put("home/node_modules/tool/package.json", { name: "tool", version: "1.0.0" });
+  await put("home/node_modules/tool/jr.yaml", { exports: { cli: { hello: "./hello.mjs" } } });
+  await put("home/node_modules/tool/hello.mjs", 'console.log("hello");');
+  const path = launcher(home, "hello");
+  const create = (launcherEntry?: string) => manageDependencies("link", { target: "hello" }, { launcherEntry });
+  // 用现有文件区分路径安全检查和文件缺失；Windows 本身不允许双引号文件名。
+  const unsafe = windows ? file('bad".js') : await put('bad".js', "");
+  for (const entry of [undefined, relative(process.cwd(), cli), unsafe, home, file("missing.mjs")]) {
+    await assert.rejects(create(entry), /hello.*launcherEntry/, String(entry));
+    await assert.rejects(lstat(path), { code: "ENOENT" });
+  }
+  await put("home/jr.yaml", { plugins, exports: { cli: { hello: "sample#cli/hello" } } });
+  await assert.rejects(create(cli), /自定义全局命令环境.*受管链接/);
+  await assert.rejects(lstat(path), { code: "ENOENT" });
 });
 
 test("设置动作拒绝项目目标及拼错的配置文件字段", async t => {

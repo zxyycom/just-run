@@ -1,5 +1,6 @@
 import { unlink } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
+import { regularFile } from "@just-run/paths";
 import { readText, replace } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
@@ -135,16 +136,23 @@ export async function saveState(
   }
   const changed = next !== undefined && next !== original;
   if (changed) await replace(file, next);
+  if (result === undefined || previous === result) return;
+  const written = changed && await regularFile(file);
   try {
-    if (result !== undefined && previous !== result) await replace(lock, result);
+    if (changed && await readText(lock) !== previous) throw new Error(lock + "：写入期间锁已变化，请核对原锁");
+    await replace(lock, result);
   } catch (cause) {
     if (changed) {
       try {
-        if (await readText(file) !== next) throw new Error(file + "：写入期间清单已变化");
+        const current = await regularFile(file);
+        if (!written || !current || written.dev !== current.dev || written.ino !== current.ino
+          || written.ctimeNs !== current.ctimeNs || await readText(file) !== next) {
+          throw new Error(file + "：写入期间清单已变化");
+        }
         if (original === undefined) await unlink(file);
         else await replace(file, original);
       } catch (rollback) {
-        throw new AggregateError([cause, rollback], file + "：无法恢复原声明", { cause });
+        throw new AggregateError([cause, rollback], file + "：无法恢复原声明，请保留现场并核对清单和 " + lock, { cause });
       }
     }
     throw cause;

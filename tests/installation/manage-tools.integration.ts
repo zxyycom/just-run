@@ -3,7 +3,7 @@ import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtempDisposable, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { parse } from "yaml";
@@ -29,13 +29,22 @@ const env = {
   XDG_CONFIG_HOME: at("config"), PNPM_CONFIG_OFFLINE: "true", PNPM_CONFIG_STORE_DIR: at("store"), CI: "true",
 };
 let path = dirname(process.execPath);
+const other = at("caller");
+await mkdir(other);
+for (const name of ["jr", "global-jr"]) {
+  await writeFile(join(other, name + (windows ? ".cmd" : "")),
+    windows ? "@echo wrong host\r\n" : "#!/bin/sh\necho wrong host\n", { mode: 0o755 });
+}
 function run(args: string[], error?: RegExp, as = "global-jr") {
   const linked = as === "short";
   const command = linked ? windows ? process.env.ComSpec! : link(args[0]) : process.execPath;
   const argv = linked ? windows ? ["/d", "/c", args[0] + ".cmd", ...args.slice(1)] : args.slice(1) : [cli, ...args];
   const result = spawnSync(command, argv, {
     cwd: at("app"), encoding: "utf8", windowsHide: true, timeout: 45_000,
-    env: { ...env, JR_INVOKED_AS: as, PATH: [bin, path, ...(windows ? [] : ["/bin"])].join(delimiter) },
+    env: {
+      ...env, JR_INVOKED_AS: as, JR_HOME: linked ? other : env.JR_HOME,
+      PATH: [...(linked ? [other] : []), bin, path, ...(windows ? [] : ["/bin"])].join(delimiter),
+    },
   });
   if (result.error) throw result.error;
   const context = as + " " + args.join(" ") + "\n" + result.stderr;
@@ -46,10 +55,17 @@ function run(args: string[], error?: RegExp, as = "global-jr") {
   }
   return result.stdout.trim();
 }
-const short = (name: "stamp" | "show", arg: "two words" | "--help=cli" = "two words") => run([name, arg], undefined, "short");
-const script = (value: number) => 'console.log(' + value + ' + ":" + process.argv[2]);';
+const short = (name: "stamp" | "show", ...args: string[]) => run([name, ...args], undefined, "short");
+const script = (value: number) => `console.log(JSON.stringify({
+  provider: ${value}, args: process.argv.slice(2), cwd: process.cwd(), cli: process.env.JR_CLI,
+}));`;
 const manifest = { name: "stamp", version: "1.0.0", exports: { cli: { stamp: "./main.mjs" } } };
 await put("app/jr.yaml", "# keep\nplugins: {}\n");
+const cwd = await realpath(at("app"));
+function checkShort(cli: "stamp" | "show", provider: number) {
+  const args = ["two words", "--", "-1"];
+  assert.deepEqual(JSON.parse(short(cli, ...args)), { provider, args, cwd, cli });
+}
 await put("stamp/jr.yaml", manifest);
 await put("stamp/main.mjs", script(0));
 run(["add", "../stamp", "--in", "."]);
@@ -59,10 +75,10 @@ assert(!existsSync(at("home/package.json")));
 assert.partialDeepStrictEqual(JSON.parse(run(["link", "stamp"])), { inPath: true });
 for (const value of [1, 2]) {
   await put("stamp/main.mjs", script(value));
-  const expected = value + ":two words";
-  assert.equal(run(["exec", "--in", ".", "--from", "stamp", "--", "stamp", "two words"]), expected);
-  assert.equal(run(["stamp", "two words"]), expected);
-  assert.equal(short("stamp"), expected);
+  const expected = { provider: value, args: ["two words"], cwd };
+  assert.partialDeepStrictEqual(JSON.parse(run(["exec", "--in", ".", "--from", "stamp", "--", "stamp", "two words"])), expected);
+  assert.partialDeepStrictEqual(JSON.parse(run(["stamp", "two words"])), expected);
+  checkShort("stamp", value);
 }
 await put("second/jr.yaml", { ...manifest, description: "同名作者", resources: { call: "./trap.mjs" } });
 run(["use", "../second"], /其他来源/);
@@ -79,7 +95,7 @@ run(["link", "stamp"]);
 const help = short("stamp", "--help=cli");
 assert.match(help, /^用法：stamp <text>/);
 assert.deepEqual(helpExamples(help), ['stamp "two words"']);
-assert.equal(short("stamp"), "3:two words");
+assert.equal(short("stamp", "two words"), "3:two words");
 run(["remove", "second"]);
 const app = await read("app/jr.yaml");
 await put("app/jr.yaml", app + "exports: {cli: {talk: $stamp}}\n");
@@ -126,8 +142,10 @@ const consumer = "plugins: {lib: {package: '@lab/tool', dev: true}} # keep\n";
 await put("app/jr.yaml", consumer);
 run(["add", "../one", "--in", "."]);
 assert.equal(await read("app/jr.yaml"), consumer);
-const show = () => run(["exec", "--in", ".", "--from", "lib", "--", "show", "x"]);
-assert.equal(show(), "1:x");
+const checkLocal = () => assert.partialDeepStrictEqual(
+  JSON.parse(run(["exec", "--in", ".", "--from", "lib", "--", "show", "x"])), { provider: 1, args: ["x"], cwd },
+);
+checkLocal();
 await put("app/jr.yaml", consumer + "exports: {cli: {talk: $lib.echo}}\n");
 run(["add", "../two", "--in", "."], /\$lib\.echo/);
 assert.equal(run(["talk"], undefined, "jr"), "OK");
@@ -150,7 +168,7 @@ run(["deps", "lib", "--in", "."], /@lab\/tool.*未安装/);
 assert(!existsSync(at("app/node_modules")));
 run(["install", "--in", ".", "--frozen-lockfile"]);
 assert.equal(await read("app/pnpm-lock.yaml"), lock);
-assert.equal(show(), "1:x");
+checkLocal();
 assert(!existsSync(at("app/jr.lock")));
 run(["exec", "--in", ".", "--version", "1.0.0", "--from", "lib", "--", "show"], /pnpm.*--version/);
 await put("empty/package.json", { private: true });
@@ -161,7 +179,7 @@ assert.deepEqual(created.plugins, { tool: { package: "@lab/tool" } });
 run(["add", "../one"]);
 assert(!existsSync(link("show")));
 run(["link", "show"]);
-assert.equal(short("show"), "1:two words");
+checkShort("show", 1);
 const snapshot = () => Promise.all([
   read("home/jr.yaml"), read("home/package.json"), read("home/pnpm-lock.yaml"), readFile(link("show"), "utf8"),
 ]);
@@ -172,14 +190,14 @@ assert.deepEqual(await snapshot(), saved);
 await put("two/jr.yaml", { exports: { cli: { show: "./missing.mjs" } } });
 run(["add", "../two"], /missing\.mjs/);
 assert.deepEqual(await snapshot(), saved);
-assert.equal(short("show"), "1:two words");
+checkShort("show", 1);
 await put("two/jr.yaml", { exports: { cli: { show: "./main.mjs" } } });
 const upgraded: unknown = JSON.parse(run(["add", "../two"]));
 assert(object(upgraded) && !("plugins" in upgraded));
 assert.partialDeepStrictEqual(upgraded.packages, [{ name: "@lab/tool", previousVersion: "1.0.0", version: "2.0.0" }]);
 assert.partialDeepStrictEqual(upgraded.tools, [{ alias: "tool", commands: ["show"] }]);
-assert.equal(short("show"), "2:two words");
-assert.equal(show(), "1:x");
+checkShort("show", 2);
+checkLocal();
 run(["unlink", "show"]);
 assert(!existsSync(link("show")));
 run(["link", "show"]);

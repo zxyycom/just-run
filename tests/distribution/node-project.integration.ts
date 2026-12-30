@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtempDisposable, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { object } from "../../plugins/contracts/values.ts";
 
 const [, , project, version, ...rest] = process.argv;
@@ -98,11 +98,14 @@ const requestRuntime = (runtime: string) => writeFile(at("app/jr.yaml"), JSON.st
 }));
 await requestRuntime(pkg.version);
 
-// 不设置 JR_INVOKED_AS，由 pnpm 生成的两个本地入口选择命令环境。
-function invoke(bin: "jr" | "global-jr", args: string[], code = 0) {
+function runFile(cwd: string, file: string, args: string[], code = 0) {
   return windows
-    ? execute(app, env, join(system, "cmd.exe"), ["/d", "/c", join("node_modules/.bin", bin + ".cmd"), ...args], code)
-    : execute(app, env, join(app, "node_modules/.bin", bin), args, code);
+    ? execute(cwd, env, join(system, "cmd.exe"), ["/d", "/c", relative(cwd, file), ...args], code)
+    : execute(cwd, env, file, args, code);
+}
+// 不设置 JR_INVOKED_AS，由 pnpm 生成的两个本地入口选择命令环境。
+function invoke(bin: "jr" | "global-jr", args: string[], cwd = app, code = 0) {
+  return runFile(cwd, join(app, "node_modules/.bin", bin + (windows ? ".cmd" : "")), args, code);
 }
 const cli = (bin: "jr" | "global-jr", ...args: string[]) => invoke(bin, args);
 
@@ -117,16 +120,21 @@ const installed = await inside(app, host);
 const identity = { name: pkg.name, version: pkg.version };
 const installedPackage: unknown = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
 assert.partialDeepStrictEqual(installedPackage, identity);
-assert(object(installedPackage) && object(installedPackage.bin) && typeof installedPackage.bin["global-jr"] === "string");
+assert(object(installedPackage) && object(installedPackage.bin));
 const manifest: unknown = JSON.parse(cli("global-jr", "inspect", "--in", host));
 assert.partialDeepStrictEqual(manifest, identity);
 assert(object(manifest) && object(manifest.plugins));
 assert(!("commands" in manifest) && !("declarations" in manifest.plugins), "宿主不能恢复作者命令或开发绑定");
-const check: unknown = JSON.parse(cli("global-jr", "check"));
-assert.partialDeepStrictEqual(check, { ok: true, jr: pkg.version, node: process.versions.node });
-assert(object(check) && typeof check.entry === "string" && isAbsolute(check.entry) && typeof check.readme === "string");
-assert.equal(await realpath(check.entry), await inside(installed, installedPackage.bin["global-jr"]));
-assert.equal(await realpath(check.readme), join(installed, "README.md"));
+const bins = ["jr", "global-jr"] as const;
+for (const bin of bins) {
+  const entry: unknown = installedPackage.bin[bin];
+  assert(typeof entry === "string");
+  const check: unknown = JSON.parse(invoke(bin, ["check"], bin === "jr" ? root : app));
+  assert.partialDeepStrictEqual(check, { ok: true, jr: pkg.version, node: process.versions.node });
+  assert(object(check) && typeof check.entry === "string" && isAbsolute(check.entry) && typeof check.readme === "string");
+  assert.equal(await realpath(check.entry), await inside(installed, entry));
+  assert.equal(await realpath(check.readme), join(installed, "README.md"));
+}
 const skill = cli("global-jr", "skill");
 assert.equal(skill, await readFile(resolve(import.meta.dirname, "../../skills/just-run/SKILL.md"), "utf8"));
 const manuals = new Set(Array.from(skill.matchAll(/`((?:docs|packages|plugins)\/[^\s`]+\.md)`/g), match => match[1]));
@@ -187,10 +195,42 @@ assert(!existsSync(at("app/query-loaded")), "查询、调用 label 和全局命�
 // 同一个安装入口、同一挂载，只改变使用方要求；单凭 check 和成功调用不能发现跳过校验。
 const incompatible = pkg.version === "0.1.0" ? "0.2.0" : "0.1.0";
 await requestRuntime(incompatible);
-const reason = invoke("jr", ["review", "query"], 1);
+const reason = invoke("jr", ["review", "query"], app, 1);
 assert(reason.includes("jr.yaml runtime") && reason.includes(incompatible) && reason.includes("当前 " + pkg.version), reason);
 assert(!existsSync(at("app/query-loaded")), "拒绝必须早于 SQL 模块初始化");
 await requestRuntime(pkg.version);
 assert.equal(cli("jr", "review", "query"), "SELECT 1;");
 assert(existsSync(at("app/query-loaded")), "本地挂载命令应加载 SQL 模块");
-console.log(pkg.name + "@" + pkg.version + "：离线生产恢复、版本与资料、双入口与 Home、搜索点查、工具改名绑定、动作和挂载资源通过。");
+
+// 宿主是上面安装的普通包，短命令来自全局源码。项目自己的 exec 也能成功退出。
+await mkdir(at("stamp"));
+await writeFile(at("stamp/jr.yaml"), "name: stamp\nexports: {cli: {stamp: ./main.mjs}}\n");
+await writeFile(at("stamp/main.mjs"), 'console.log("ok global stamp");');
+await writeFile(at("app/exec.mjs"), `import { writeFileSync } from "node:fs";
+writeFileSync(new URL("./exec-selected", import.meta.url), "yes");
+console.log("local exec selected");`);
+const marker = at("app/exec-selected");
+await writeFile(at("app/jr.yaml"), "exports: {cli: {exec: ./exec.mjs}}\n");
+assert.equal(cli("jr", "exec", "--from", "ink", "--", "stamp").trim(), "local exec selected");
+assert(existsSync(marker));
+await unlink(marker);
+const local = at("local-only");
+await mkdir(local);
+await writeFile(join(local, "jr.yaml"), "exports: {cli: {local: ./local.mjs}}\n");
+await writeFile(join(local, "local.mjs"), 'console.log("local");');
+for (const bin of bins) {
+  env.JR_HOME = at(bin + "-home");
+  await mkdir(env.JR_HOME);
+  await writeFile(join(env.JR_HOME, "jr.yaml"), "plugins: {ink: ../stamp/jr.yaml}\n");
+  const link: unknown = JSON.parse(invoke(bin, ["link", "stamp"], root));
+  assert(object(link) && typeof link.file === "string");
+  assert.equal(link.file, join(env.JR_HOME, "bin", windows ? "stamp.cmd" : "stamp"));
+  // 调用者不提供绑定，短命令必须自行选回建链的 Home。
+  env.JR_HOME = at("empty");
+  for (const cwd of [root, app, local]) {
+    const output: string = runFile(cwd, link.file, []).trim();
+    assert(!existsSync(marker), bin + " 创建的短命令触发了项目 exec");
+    assert.equal(output, "ok global stamp", bin + " 创建的短命令在 " + cwd + " 选错提供方");
+  }
+}
+console.log(pkg.name + "@" + pkg.version + "：离线生产恢复、版本与资料、双入口与 Home、全局短命令、搜索点查、工具改名绑定、动作和挂载资源通过。");

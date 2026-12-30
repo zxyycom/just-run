@@ -136,7 +136,8 @@ async function prepare(out: string, host: FullManifest) {
 import { join } from "node:path";
 import { startSource } from ${JSON.stringify("../" + emitted(launcher))};
 process.env.JR_INVOKED_AS = ${JSON.stringify(name)};
-await startSource(join(import.meta.dirname, "../jr.yaml"));
+const root = join(import.meta.dirname, "..");
+await startSource(join(root, "jr.yaml"), { globalLauncherEntry: join(root, ${JSON.stringify(bin["global-jr"])}) });
 `;
     await writeFile(join(out, path), script, { flag: "wx", mode: 0o755 });
   }

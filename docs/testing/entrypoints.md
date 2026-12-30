@@ -80,6 +80,22 @@ node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.t
 - **使用安装结果**：[组合管理动作、查询与失败中止](../../tests/installation/management-actions.test.ts) · [临时 shell 配置与路径设置](../../tests/installation/setup.test.ts) · [直接包依赖与默认动作](../../tests/installation/package-project.test.ts)
 - **目录安装**：[打包](../../tests/distribution/delivery-bundle.test.ts) · [发行依赖搬移](../../tests/distribution/delivery-releases.test.ts) · [归档还原](../../tests/installation/delivery-archive.test.ts) · [现场配置](../../tests/installation/delivery-site.test.ts) · [升级和回滚](../../tests/installation/managed-delivery.test.ts)
 
+### 核对全局短命令
+
+按[隔离要求](strategy.md#隔离与证据)准备用户目录和 `JR_HOME`。从仓库根运行 [`node --test tests/installation/global-link-ownership.test.ts`](../../tests/installation/global-link-ownership.test.ts)，对照[管理动作](../../tests/installation/management-actions.test.ts)和[发行源迁址](../../tests/installation/sources.test.ts)：
+
+- **写入目标**：Node 分别传清单路径和 `{ consumerManifest }`，对照 CLI 的 `--in` 和动作的 `in`。显式项目写入指向全局目录或别名时，在构建、pnpm 和写入前拒绝。Node 同目录改用异名清单也不能改动全局锁。
+- **目录身份**：用例模拟 `stat` 结果，未做真实挂载。`realpath` 不同，但最近已有祖先的 `dev`、`ino` 和剩余路径都相同，仍须拒绝；设备不同或待建路径分别为 `home` 和 `app/home` 时允许独立接入。
+- **缺少原绑定**：完整源码链接执行和撤销均失败。接入同别名、同命令的另一来源须在保存前失败，声明、锁和链接不变。无关接入可继续；恢复原来源后原文件能再次输出 `ok global stamp`。只留标记、正文已改的文件不阻止接入，也不能被认领。
+- **撤销**：工具失效但归属可证时，`unlink` 只撤链接；全局 `remove` 还清理目标绑定和对应锁项。撤销前换入字节和权限相同的另一文件，须保留替换件。
+- **回滚**：模拟新链接写到一半失败，核对无占位、可重试，换版时恢复旧链接和锁。撤销后保存失败，逐字节比对原声明、锁和链接。清理或恢复前被其他文件占位时，保留替换件并报告未恢复项。
+
+按[普通包离线复验](../development/build.md#离线复验普通包)核对分派。测试用同一安装和两个独立的 `JR_HOME`，都以 `ink` 绑定提供 `stamp` 的源码工具：
+
+1. 在有本地 `exec` 的项目中用 `jr exec --from ink -- stamp` 证明它能成功并写入标记，再清除标记。
+2. 在项目外分别用 `jr link stamp` 和 `global-jr link stamp` 建链，每个入口用一个 Home。
+3. 在项目外、缺 `exec` 的项目、有同名 `exec` 的项目中直接运行各自返回的 `file`，均须退出 0、输出 `ok global stamp`，且本地标记不得重现。
+
 ### 安装和交付专项
 
 涉及包管理时用[离线 pnpm 11.9.0](../../plugins/install/docs/dependencies.md#pnpm-与工作区)、本地包和隔离存储。Windows 上确认 JR 能找到 `pnpm.exe` 或 PATH 目录下的 `node_modules/pnpm/bin/pnpm.mjs`。
@@ -88,13 +104,13 @@ node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.t
 
 | 命令 | 工具 | 观察点 |
 | --- | --- | --- |
-| [`node tests/installation/environment.integration.ts`](../../tests/installation/environment.integration.ts) | Bun、pnpm | 对照源码、安装版和显式项目选择 |
+| [`node tests/installation/environment.integration.ts`](../../tests/installation/environment.integration.ts) | Bun、pnpm | 对照源码、安装版和显式项目选择；共用单文件从项目外用 `jr` 建链，在缺 `exec` 的项目内运行 |
 | [`node tests/installation/install-author.integration.ts`](../../tests/installation/install-author.integration.ts) | Bun | 从作者目录构建、升级、同版保护与离线恢复 |
 | [`node tests/installation/pnpm.integration.ts`](../../tests/installation/pnpm.integration.ts) | pnpm | 写入范围、冻结恢复与失败回滚 |
 | [`node --test tests/installation/bundled-packages.integration.ts`](../../tests/installation/bundled-packages.integration.ts) | Bun、pnpm、tar | 随版普通包的本地来源、既有覆盖、双版本和冻结恢复 |
 | [`node tests/distribution/project-delivery.integration.ts dist`](../../tests/distribution/project-delivery.integration.ts) | 完整构建、Bun、pnpm | 同机两处隔离安装，空 PATH 下启动、授权查词、撤销覆盖和文件损坏；升级后对照直接调用与已接入的旧绑定 |
 | [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts) | pnpm、tar | 用合成本地包验[可选依赖](../../plugins/delivery/docs/directory.md#准备生产依赖)的保留与省略，无需完整 JR 构建。验证显式选择与锁冲突时无输出、原锁不变 |
-| [`node tests/installation/manage-tools.integration.ts`](../../tests/installation/manage-tools.integration.ts) | pnpm | 源码联调与短命令 |
+| [`node tests/installation/manage-tools.integration.ts`](../../tests/installation/manage-tools.integration.ts) | pnpm | 用源码 JR 为源码和包工具建链。切换调用者的 `JR_HOME`，在 PATH 前放同名 JR，核对原提供方、工作目录、空格参数、`--`、帮助名、换版与撤销 |
 | [`node tests/distribution/plugin-package.integration.ts`](../../tests/distribution/plugin-package.integration.ts) | pnpm、Bun、tar | 交付后再挂载、构建边界与缺件诊断 |
 | [`node tests/distribution/optional-plugin.integration.ts`](../../tests/distribution/optional-plugin.integration.ts) | pnpm、Bun、tar | 两个项目用同一份包，分别安装和省略刷新依赖并生成各自的锁；核对改挂、预览、设置和实际调用次数，排除消费方同名包干扰 |
 | [`node tests/distribution/package-policy.integration.ts`](../../tests/distribution/package-policy.integration.ts) | pnpm、Bun、tar | 对照插件包中内嵌库与消费项目安装的外置库，核对实际取值和依赖声明 |

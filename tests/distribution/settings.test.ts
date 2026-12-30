@@ -106,8 +106,8 @@ test("真实构建与发行锁保留仅动作、脚本、自有命令及改挂�
   const plugins = { lib: "../release/jr.yaml", action: "../action-release/jr.yaml" };
   const app = await put("app/jr.yaml", { plugins });
   await manageDependencies("install", {}, app);
-  const home = await put("home/jr.yaml", { plugins });
-  await manageDependencies("install", {}, home);
+  await put("home/jr.yaml", { plugins });
+  await manageDependencies("install", {});
   await put("through/jr.yaml", { plugins: { bridge: "../app/jr.yaml" } });
   for (const name of ["image", "author", "action", "release", "action-release"]) {
     await rename(file(name), file(name + "-offline"));

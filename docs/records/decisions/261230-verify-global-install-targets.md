@@ -2,7 +2,7 @@
 title: 按实际安装目标保护全局声明和受管链接
 id: 261230-verify-global-install-targets
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-30T06:05:15Z
 purpose: 让不同调用方式对全局安装有一致的写入范围，保留可核实的撤销途径
 background: 直接指定全局清单可能绕开全局链接维护，声明消失后链接也可能无法撤销

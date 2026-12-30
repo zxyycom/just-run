@@ -12,7 +12,7 @@
 | 资源准备 | [`node tests/distribution/resources.integration.ts`](../../tests/distribution/resources.integration.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
 | 发行与更新 | [`node tests/distribution/release.integration.ts`](../../tests/distribution/release.integration.ts) 查两轮本地发布、历史清单、相对依赖、外置 Schema、同版换件与失败保留旧锁 |
 | 全新安装 | [`node tests/distribution/bootstrap.integration.ts dist`](../../tests/distribution/bootstrap.integration.ts) 读取**完整构建目录**，在临时目录发布和安装。把 `dist` 换成实际输出目录，核对安装版帮助、命令、动作和选版 |
-| 随版工具 | [`node tests/distribution/tool-actions.integration.ts dist`](../../tests/distribution/tool-actions.integration.ts) 需要完整构建目录、pnpm 11.9.0 和 tar。在另一项目改名绑定安装版工具，对照制包、接入与查询的成功结果和失败停止点；核对离线安装、命令链接和临时 PATH 预览 |
+| 随版工具 | [`node tests/distribution/tool-actions.integration.ts dist`](../../tests/distribution/tool-actions.integration.ts) 需要完整构建目录、pnpm 11.9.0 和 tar。在另一项目改名绑定安装版工具，核对制包、离线安装、查询、失败停止点和临时 PATH 预览；移走调用方后，短命令仍通过动作提供方运行 |
 | Node 库和混合包 | [`node tests/distribution/node-library.integration.ts dist`](../../tests/distribution/node-library.integration.ts) 用完整构建目录验证纯模块打包，在离线消费项目核对导入、类型和 JR 动作。省略目录时走源码 CLI |
 | 安装作者项目 | [`node tests/installation/management-author.integration.ts dist`](../../tests/installation/management-author.integration.ts) 直接调用随版管理动作，安装并启用临时作者目录，再从独立入口运行命令 |
 | 临时版本 | [`node tests/distribution/artifact-version.integration.ts`](../../tests/distribution/artifact-version.integration.ts) 核对临时版本及插件包的精确依赖，需 pnpm 11.9.0 和 tar |
@@ -46,6 +46,7 @@ pnpm --dir ../jr-node pack
 脚本从目录副本制包，移开临时作者目录，在独立项目中离线生成锁并按冻结锁安装生产依赖。除自检和随版资料外，还核对：
 
 - **命令来源**：同一安装切换 `JR_HOME`，`global-jr` 运行相应全局命令，`jr` 运行同名本地命令。
+- **全局短命令**：`jr check` 和 `global-jr check` 各自报告实际启动文件；用两个入口分别建链，按[分派对照](../testing/entrypoints.md#核对全局短命令)核对实际提供方。
 - **宿主要求**：本地项目要求不匹配时，拒绝执行且不初始化 SQL 模块；匹配时，挂载的命令读到插件包内的 SQL 文件。
 - **工具动作**：按别名绑定安装包中的构建、管理和声明查询动作，核对各自的返回值。
 

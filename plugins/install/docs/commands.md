@@ -35,30 +35,56 @@ global-jr setup
 
 ## 管理独立命令
 
-例如，在默认全局环境[接入笔记工具](dependencies.md#直接使用源码和包)后，用 `global-jr deps notebook` 确认提供方和命令名 `notes`。要直接输入 `notes`：
+以[全局接入的笔记工具](../../../docs/composition/tools.md#调用全局工具)为例。用 `global-jr deps notebook` 核对来源，`notebook` 是依赖别名，`notes` 是公开命令名。已有同名文件时，先查[旧链接的归属](#重建旧链接)。
 
-1. 执行 `global-jr link notes`。参数是**全局公开命令名**，不是依赖别名。核对返回的 `names` 和 `file`；后者指向 `JR_HOME/bin` 中的启动文件。
-2. 若命令目录还不在 PATH，按[路径配置](#选择路径配置)预览、应用。在新终端确认 `notes` 命中了该文件，再用 `notes --help` 验证。
-3. 只撤销这个链接用 `global-jr unlink notes`，工具仍可通过 `global-jr notes` 调用。与管理命令重名时，用 [`exec --from` 点名调用](../../../docs/composition/tools.md#调用全局工具)，不必创建链接。
+1. 获准后执行 `global-jr link notes`。核对 `names` 和 `file`，后者是 `JR_HOME/bin` 下的启动文件。
+2. 在有 `exec` 的受信项目中，用 `file` 运行 `count "Quick start"`，应得 `11`。
+   对照 `global-jr exec --from notebook -- notes count "Quick start"`。PowerShell 会话函数中用 `'--'`。
+3. 想直接输入 `notes` 时，按需[配置 PATH](#选择路径配置)。在新终端确认 `notes` 命中该文件，再用 `notes --help` 核对帮助。
 
-源码或 pnpm 包的链接通过创建时选定的 JR 入口分派，须保留该文件和依赖。全局清单自定义了命令环境时，不能为这两类来源创建链接。发行版链接直接指向制品，不受此限制。
+**源码和 pnpm 包**的短命令固定 JR 入口，用链接所在的 `JR_HOME` 按别名分派，保留调用者的工作目录和参数。
+换用其他 `JR_HOME` 或 PATH 中的 JR 不会改变这个文件的指向。保留原入口和依赖。全局清单自定义了命令时，不能为这两类来源建链。
 
-定向接入或更新保留无关链接。同一发行依赖换版，仍归它的受管命令会跟随切换；不再提供的命令会撤销链接。另一工具接手同名命令时，不会继承旧链接，核对后重新 `link`。
+**发行版**的链接直接启动制品，无需 JR 分派入口。同一发行依赖换版时，保留的命令跟随换版，撤下的命令会撤销受管链接。
+
+定向接入或更新保留无关链接。另一工具接手同名命令时不继承旧链接，核对后重新 `link`。
+
+只撤链接用 `global-jr unlink notes`，保留绑定，仍可按别名调用。要移除整个工具，用 [`global-jr remove notebook`](dependencies.md#移除依赖与处理失败)。
 
 ### 从请求或 Node 宿主管理链接
 
-- **随版管理动作**：绑定[管理动作](../../manager/README.md#选择入口)，给 `link` 或 `unlink` 传 `{target: notes}`，不能传 `in`。返回 `file`、`names` 和 `inPath` 等字段；失败抛错。需要 JR 启动入口时，用动作提供方的安装版。
-- **直接调用源码**：从 `@just-run/install` 导入 [`manageDependencies`](../README.md#从-node-管理依赖)。创建源码或包链接时，把 `launcherEntry` 设为 JR 启动文件的绝对路径：
+请求用 Manager 的[全局链接动作](../../manager/README.md#指定写入目标)。直接调用 [Install](../README.md#从-node-管理依赖) 时，`link`、`unlink` 都省略使用方清单。新建源码或包链接还要传 `launcherEntry`：Node 能直接运行、能全局分派 `exec` 的文件绝对路径。
 
-  ```js
-  await manageDependencies("link", { target: "notes" }, { launcherEntry });
-  ```
+已全局接入笔记工具、尚未建链时，在能导入 `@just-run/install` 的项目中把下例保存为 `link.mjs`。获准建链后运行 `node link.mjs "<entry>"`。
+用目标[普通包](../../../docs/composition/tools.md#使用项目安装的-jr)的 `global-jr check` 返回的 `entry` 替换 `<entry>`，不要用该包的 `bin/jr.js`。
+
+```js
+import { manageDependencies } from "@just-run/install";
+
+const { file } = await manageDependencies("link", { target: "notes" }, { launcherEntry: process.argv[2] });
+console.log(file);
+```
+
+按[上例](#管理独立命令)核对输出路径和执行结果。Install 检查路径和文件可读性，按原路径固定入口；能否全局分派由调用方保证。缺少可用入口时，改用目标安装的 `global-jr link notes`。
 
 ### 重建旧链接
 
-升级后若 `global-jr notes` 仍能用，直接运行 `notes` 却提示不认识旧命令，先确认命中的是 `JR_HOME/bin` 下的旧受管链接。
+升级 JR 或更新同一来源的工具不会替换源码或包链接中固定的入口。旧链接可能仍用 `project run`，或在项目中误调本地 `exec`。**无需运行旧文件来判断归属**。
 
-用 `global-jr unlink notes` 撤销，成功后再用 `global-jr link notes` 重建。若文件不受 JR 管理或撤销失败，停下核对来源，不要覆盖。
+1. 确认 `JR_HOME`，备份 `bin` 下的原文件，用已核验的 `global-jr` 核对该 Home 的原绑定和来源。
+2. 获准后用 `global-jr unlink notes` 撤销。即使原宿主或源码已移走、包已撤下命令，只要归属可证就能撤销。
+3. 仅当撤销成功、工具仍提供该命令且需要重建时，用目标安装的 `global-jr link notes` [重新创建并验证](#管理独立命令)。
+
+`unlink` 只处理 `JR_HOME/bin` 普通目录下的普通文件。撤销前文件被替换或证据不足时，命令报错并保留文件。除完整匹配对应平台的启动脚本外，还要核对：
+
+- **源码和包**：脚本记录的原入口、别名和来源，以及全局清单里的原绑定。旧版 `project run` 或缺 `JR_CLI` 的脚本也按原模板比对。
+- **发行版**：原绑定、锁、来源和导出对应的制品路径。目录源迁址时还要核对缓存修订。
+
+**源码或包的原绑定丢失时**，旧脚本仍按别名分派。若脚本完整匹配，接入同别名、同命令的另一来源会让它改跑新工具。JR 在保存全局声明和锁前拒绝这种接入。无关接入不受影响，仅有 JR 标记的外来文件也不会触发这项保护。
+
+从可信记录核实原别名和来源，获准后恢复同一绑定。例如，在上例源码目录的上一级重新执行 `global-jr add ./command-tree`。恢复绑定不会重写脚本。
+
+核对绑定和完整脚本，吻合后才重试 `global-jr unlink notes`。来源不同、正文被改或证据仍缺失时，保留现场，不要强删或覆盖。
 
 ## 选择路径配置
 

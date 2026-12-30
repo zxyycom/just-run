@@ -46,7 +46,12 @@ JS
 
 手动链接主入口时，确保 Declarations 能解析 `@just-run/cli`，CLI 能解析 `@just-run/contracts`。
 
-`manageDependencies(command, args, location)` 直接返回操作结果，失败抛错。`location` 是使用方清单路径或选项对象，不是目录。
+`manageDependencies(command, args, location)` 返回操作结果，失败抛错。用 `location` 区分两种写入范围：
+
+- **项目**：传清单路径或 `{ consumerManifest: 路径 }`。`install`、`add`、`use`、`update`、`remove` 按清单所在目录定位锁和包。
+  同目录换清单名仍共用这些文件。目录是 `JR_HOME` 或无法核实时，在构建、下载、调用 pnpm 或写入前拒绝。
+- **全局**：获准改动该 `JR_HOME` 后，省略第三个参数或只传其他选项。原来显式传全局清单的调用也要改用这种形式。
+  例如 `await manageDependencies("remove", { target: "stamp" })` 会[移除全局绑定及其受管链接](docs/dependencies.md#移除依赖与处理失败)。
 
 例如，已获准在 `app/` 按锁恢复依赖时，从它的上一级调用：
 
@@ -66,4 +71,4 @@ console.log(result.manifests);
 
 - `resources`：含 `packages/bundled.json` 的完整 JR 资源目录，供 [pnpm 使用随版包](docs/dependencies.md#pnpm-与工作区)。
 - `buildAuthor`：从作者目录安装时必须提供的异步函数，接收作者清单路径、构建目录、发行目录，返回 `{ version, manifest }`。可用同版 `@just-run/build/author` 的 `buildAuthor`。
-- `launcherEntry`：为全局源码或包[创建命令链接](docs/commands.md#从请求或-node-宿主管理链接)时指定 JR 启动文件。`link` 和 `unlink` 不接受 `consumerManifest`。
+- `launcherEntry`：为源码或包[创建命令链接](docs/commands.md#从请求或-node-宿主管理链接)时必填，指定能全局分派的 JR 启动文件。`link` 和 `unlink` 只作用于全局，不接受使用方清单。

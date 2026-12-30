@@ -8,7 +8,12 @@ import { writeTerminal } from "@just-run/cli/output";
 import type { Terminal } from "@just-run/cli";
 import { failed } from "@just-run/cli/terminal";
 
-type DefaultCommand = ((args: string[]) => Promise<Terminal>) & { defaultCli?: string; sourceManifest?: string };
+type DefaultCommand = ((args: string[]) => Promise<Terminal>) & {
+  defaultCli?: string;
+  sourceManifest?: string;
+  globalLauncherEntry?: string;
+  standalone?: { file: string; options(name: string): Record<string, unknown> | undefined };
+};
 
 // 由 buildRuntime.start 显式接入，源码和发行版共用同一套环境选择。
 export async function start(defaultCommand: DefaultCommand, options: Record<string, unknown> = {}) {
@@ -17,13 +22,16 @@ export async function start(defaultCommand: DefaultCommand, options: Record<stri
     if (environment !== "nearest" && environment !== "global") {
       throw new Error("启动参数 environment 需要 nearest 或 global");
     }
-    const run = () => runEnvironment(process.argv.slice(2), environment, defaultCommand, {
-      launcherEntry: process.argv[1], sourceManifest: defaultCommand.sourceManifest, launcherOptions: options,
+    const { sourceManifest, globalLauncherEntry, standalone } = defaultCommand;
+    const run = (globalEntry?: string) => runEnvironment(process.argv.slice(2), environment, defaultCommand, {
+      launcherEntry: process.argv[1], globalLauncherEntry: globalEntry, sourceManifest, launcherOptions: options,
     });
     // 源码和普通 Node 包已由 startSource 建立上下文。单文件只认自身的根描述。
-    if (defaultCommand.sourceManifest) return writeTerminal(await run());
+    if (sourceManifest) return writeTerminal(await run(globalLauncherEntry));
     const { readArtifactRuntime } = await import("@just-run/declarations/artifact");
-    writeTerminal(await withRuntime(await readArtifactRuntime(import.meta.filename), run));
+    const version = await readArtifactRuntime(import.meta.filename);
+    const entry = version && standalone?.options("global-jr")?.environment === "global" ? standalone.file : undefined;
+    writeTerminal(await withRuntime(version, () => run(globalLauncherEntry ?? entry)));
   } catch (error) {
     writeTerminal(failed(error));
   }

@@ -3,7 +3,8 @@ import { relative, sep } from "node:path";
 
 // 独立制品和挂载的源码可能各自加载本模块；环境选址和已匹配的命令词属于同一次调用。
 export type LauncherInfo = {
-  launcherEntry?: string;
+  launcherEntry?: string; // 本次实际启动文件，用于自检和随版资源定位。
+  globalLauncherEntry?: string; // 宿主明确提供的全局分派入口，供新建短命令使用。
   sourceManifest?: string;
   launcherOptions?: Record<string, unknown>;
 };

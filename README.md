@@ -10,7 +10,9 @@
 
 ## 第一次运行
 
-已经能用 `jr` 和 `global-jr`？运行 `global-jr check`，如果返回了 `readme`，可直接[试用笔记工具](#试用笔记工具)。只有单文件或源码时，先[选择启动方式](docs/composition/tools.md#运行-jr)。
+已有 `jr` 和 `global-jr` 时，运行 `global-jr check`。若返回 `readme`，可直接[试用笔记工具](#试用笔记工具)。
+
+项目已安装普通包、只有单文件或源码时，先[选择启动方式](docs/composition/tools.md#运行-jr)。想让同一个 `jr` 按项目选版，或切换、回退默认版，见[受管入口](plugins/launcher/docs/managed.md)。
 
 首次安装需要 **Node.js 24.18 或更新版**。从[发行页](https://github.com/zxyycom/just-run/releases)下载 `just-run.install.mjs` 和同版 `SHA256SUMS.txt`，核对安装包的 SHA-256。
 
@@ -95,12 +97,12 @@ exports:
 
 ## 使用已有工具
 
-已有脚本使用 `project` 或 `plugin` 子命令时，先看[命令和配置迁移](docs/releases/upgrade.md)。
+已有脚本使用 `project` 或 `plugin` 子命令，或需重建旧短命令时，先看[命令和配置迁移](docs/releases/upgrade.md)。
 
 - **找工具**：从[插件目录](plugins/README.md)按用途查找，或在已接入的工具里[按关键词和条件搜索](plugins/manager/docs/search.md)。用 `jr --help` 看当前命令，`global-jr deps` 查全局依赖。
 - **查本版说明**：若 `global-jr check` 返回 `readme`，打开它查看本版 JR 的说明。
   在使用方根目录执行 `global-jr deps book --in .`，把 `book` 换成依赖别名。[`documentation.status`](plugins/manager/docs/query.md#读取查询结果) 为 `available` 时，打开 `documentation.entry`。
-- **全局使用**：`global-jr add ../tool` 添加受信的本地工具。用 `global-jr <命令名>` 调用。与管理命令重名时，[按依赖别名调用](docs/composition/tools.md#调用全局工具)。
+- **全局使用**：获准后用 `global-jr add ../tool` 添加受信工具。用 `global-jr <命令名>` 调用；重名时[按依赖别名调用](docs/composition/tools.md#调用全局工具)。要直接输入命令名，另行[创建短命令](plugins/install/docs/commands.md#管理独立命令)。
 - **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --in .`，再[按别名调用](plugins/install/docs/dependencies.md#直接使用源码和包)。其他来源见[接入工具](docs/composition/tools.md#接入工具)。
 - **设置默认值**：在使用方根目录用 `global-jr settings list --in .` 查设置标识，再按[插件设置](plugins/settings/README.md)查可填字段、生成模板和核对取值来源。
 - **交给助手**：运行 `global-jr skill`，取得与本版匹配的 [Just Run Skill](skills/just-run/SKILL.md)。

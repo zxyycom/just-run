@@ -62,9 +62,9 @@ pnpm --dir "$deploy" install --ignore-workspace --prod --offline --ignore-script
 "$deploy/bin/jr-admin" status
 ```
 
-[构建脚本](../../scripts/prepare-managed.ts)生成独立的模块、`package.json` 和 `bin/{jr,global-jr,jr-admin}` 三个 Node 入口。核对输出的 `directory`、`bin` 和 `dependencies`。第二步才安装部署的运行依赖；保留生成的锁，后续按锁恢复时加 `--frozen-lockfile`。
+核对[构建脚本](../../scripts/prepare-managed.ts)返回的 `directory`、`bin` 和 `dependencies`，`bin` 应含 `jr`、`global-jr`、`jr-admin`。第二步安装运行依赖。保留生成的锁，按锁恢复时加 `--frozen-lockfile`。
 
-从仓库外核对 `status` 的 `dir`，首次应无宿主。**要复跑[受管入口集成测试](../testing/entrypoints.md#核对受管入口)，此时就用这个空白部署**，脚本在副本中准备候选。原目录一旦执行过 `prepare`，即使尚未加入集合也不能再用作空白部署。
+核对 `status` 的 `dir` 指向仓库外的新目录，`hosts` 和 `errors` 应为空数组。复跑[受管入口集成测试](../testing/entrypoints.md#核对受管入口)要用这个空白部署，先别执行 `prepare`；脚本在副本中准备候选。
 
 实际启用时，用[普通包制备](#将-jr-作为普通-node-项目制包)得到的 `.tgz` 和独立确认的 SHA-512 SRI，按[准备候选](../../plugins/launcher/docs/managed.md#准备候选)核对调用者的 PATH、试用并确认初始默认版。部署本身不创建 `JR_HOME/bin` 链接，也不改用户 PATH。
 

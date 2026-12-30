@@ -22,6 +22,8 @@
 
 [受管入口在加载项目前选版](../decisions/261230-select-trusted-jr-before-launch.md)。按成员的 pnpm 锁匹配受信安装，坏锁不回退。无锁且直接声明范围时选本机最高匹配的受信版本。纯 YAML 项目可用默认版或按次指定。准备、试用和核对真实入口见[受管宿主指南](../../../plugins/launcher/docs/managed.md)。
 
+[两次仅凭公开资料的试用](../investigations/261230-try-managed-jr.md)表明，能直接运行单文件与能按项目选版需要不同的交付材料。
+
 ### [#22](https://github.com/zxyycom/just-run/issues/22)：切换后哪些调用会变？
 
 [切换和回退只更新默认引用](../decisions/261230-switch-only-default-jr.md)。受管全局入口、未指定宿主的项目和显式跟随的短命令使用新默认版。

@@ -28,7 +28,7 @@
 
 [Launcher](../../plugins/launcher/start.ts) 把本次启动文件 `launcherEntry` 留给自检和资源定位。给源码或包[创建短命令](../../plugins/install/docs/commands.md#管理独立命令)时，宿主另传 `globalLauncherEntry`：
 
-- [普通包的两个 bin](../../scripts/prepare-node-project.ts) 都指定同包的 `bin/global-jr.js`。复用 `bin/jr.js` 会重设调用名，可能误调项目的 `exec`。
+- [普通包的两个 bin](../../scripts/prepare-node-project.ts) 默认指定同包的 `bin/global-jr.js`。受管入口显式[要求跟随](../../plugins/install/docs/commands.md#让短命令跟随默认版)时，改传部署的 `bin/global-jr`。
 - [源码主入口](../../plugins/launcher/main.ts)指定自身。[共用单文件](../../plugins/build/composition.ts)提供启动配置，Launcher 能确认 JR 版本且 `global-jr` 选用 `global` 时，才从该配置选取单文件自身。
 
 [Manager](../../plugins/manager/index.ts) 优先选[随版动作](../../scripts/tool-actions.ts)固定的 `import.meta.jrLauncher`，否则选宿主的 `globalLauncherEntry`。所选路径传给 Install 的 `launcherEntry`。

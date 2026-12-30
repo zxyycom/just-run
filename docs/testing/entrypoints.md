@@ -92,29 +92,33 @@ node --test tests/installation/host-selection.test.ts tests/installation/host-ve
 - **Home 只读**：在临时 Home 放入声明、锁、未知链接和实例配置。分别在预览、切换和回退后比对目录成员、文件身份、权限、修改时间和内容，均应保持原样。
 - **[首装中断](../../plugins/launcher/docs/managed.md#中断和重备)**：只留下含 `id` 和 `revision` 的初始引用，缺少集合。换目标或重放原确认都应失败。同目标重新预览并确认 `add --initial` 后，只补集合，默认引用原文不变。
 
-复跑[受管入口集成测试](../../tests/distribution/managed-host.integration.ts)时，准备以下输入：
+#### 复跑受管入口集成测试
 
-- `deploy`：[部署受管入口](../development/build.md#部署受管入口)并恢复依赖后的目录。须有 `node_modules`，没有 `hosts`、`catalog.json` 或 `default.json`。脚本复制整个目录到独占临时目录。
-- `packages`：存放五份受信[普通 Node 包](../development/build.md#将-jr-作为普通-node-项目制包)的目录。按 `just-run-<版本>.tgz` 命名，版本为 `0.2.0`、`0.2.7`、`0.2.8`、`0.3.0`、`0.4.0`。用包含本轮入口实现的测试包；脚本会执行它们，事先核实来源。
-- 使用系统 tar 和可信的 PATH，确保能找到 Node.js 24.18+、pnpm 11.9.0。将 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir` 分别导出为已预热、独占可写的离线存储和元数据缓存副本的绝对路径。
+用可信 PATH，备齐系统 tar、Node.js 24.18+ 和 pnpm 11.9.0。
+按[离线复验普通包](../development/build.md#离线复验普通包)导出 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir`，使用独占可写副本。将以下变量设为绝对路径：
+
+- `deploy`：[空白部署](../development/build.md#部署受管入口)，须有 `node_modules`，没有 `hosts`、`catalog.json` 或 `default.json`。[脚本](../../tests/distribution/managed-host.integration.ts)在独占临时目录中使用副本。
+- `packages`：存放五份[普通包](../development/build.md#将-jr-作为普通-node-项目制包)，按 `just-run-<版本>.tgz` 命名。用同一份待验源码指定下表的五个测试版号。脚本会执行它们，事先核实来源。
 
 ```bash
 node tests/distribution/managed-host.integration.ts "$deploy" "$packages"
 ```
 
-核对脚本正常退出并报告通过。A、B 共用锁，分别命中 0.2.0、0.3.0；C 从 0.2.7 改选 0.2.8 的时点是确认加入。切换再回退时，D 和跟随链接按 0.4.0 → 0.3.0 → 0.4.0 变化，A、B、C 和固定链接不变。
+脚本应正常退出并报告通过。按下表定位差异，另用独占部署按[受管入口指南](../../plugins/launcher/docs/managed.md)复核：
 
-需要定位差异时，另用独占部署按[操作指南](../../plugins/launcher/docs/managed.md)逐项对照：
+| 调用方 | 加入、切换和回退时的预期 |
+| --- | --- |
+| A、B（共享锁） | 分别保持 0.2.0、0.3.0。只破坏 A 的原包摘要时，A 的解释和执行都应失败，项目命令和假 bin 都不能启动 |
+| C（只有范围） | 试用、预览时仍用 0.2.7，确认加入才改选 0.2.8。只更新 `catalog.json`，回退默认版后仍用 0.2.8 |
+| D（无直接要求）、受管全局入口、[跟随链接](../../plugins/install/docs/commands.md#让短命令跟随默认版) | 默认版依次为 0.4.0 → 0.3.0 → 0.4.0 |
+| 固定链接 | 始终用 0.4.0。从 A、B 调用两类链接，均应命中[全局提供方](#核对全局短命令)，保留原 Home、工作目录和参数 |
 
-1. **准备**：用两个独立 Home，在仓库外为两份不同版本的普通包记录独立摘要、版本和双入口。分别加入，默认选第一版。移开作者目录，去掉 PATH 中的 pnpm，复跑 `jr-admin status` 和解释。直调包入口还应能脱离受管部署运行。
-2. **选版**：同一工作区两成员直接锁定不同包，另备只有范围、没有直接要求的项目。从各自子目录运行 `jr --jr-explain`。
-   再用项目命令记录宿主进程的 `process.argv[1]`、包版本和提供方标记。对照预录的真实入口。`global-jr check` 只能验证默认版的全局 bin。
-3. **反例**：只改一个成员锁中的原包摘要。该项目的解释与执行都应失败，项目命令和项目内假 bin 不得启动；其他成员和干净 Home 的全局自检仍成功。修复后用 `--jr-version` 指定另一安装，项目命令来源应不变。
-4. **加入**：准备范围内的更高版，先预览，复跑范围项目仍用原版。确认加入后应只更新 `catalog.json`，范围项目改选，`default.json` 原文不变。
-5. **链接**：在两个 Home 分别建固定和[跟随链接](../../plugins/install/docs/commands.md#让短命令跟随默认版)。在锁定其他宿主的项目中运行两条短命令，按[全局提供方对照](#核对全局短命令)记录提供方、宿主入口、Home、工作目录和参数。
-6. **切换和回退**：对同一组项目和 Home 依次预览并确认 [`switch` 和 `rollback`](../../plugins/launcher/docs/managed.md#切换与回退默认版)。每次 `writes` 都只列出 `default.json`。
-   逐次比对集合、部署入口、项目与 Home 的声明、锁和链接原文，应全部不变。复跑上一步，仅跟随链接应换宿主，发行直链仍到原制品。
-7. **核对回退**：`pointer.id` 恢复原值，`pointer.previous` 指向刚换下的安装，三次 `pointer.revision` 各不相同。范围项目仍用新增版，重放切换确认应失败。
+手工复核时注意区分以下证据：
+
+1. 移开作者目录，去掉 PATH 中的 pnpm，复跑 `jr-admin status` 和解释。直调普通包还应能脱离受管部署运行。
+2. 从成员子目录对照 `jr --jr-explain` 与项目命令记录的 `process.argv[1]`、版本和提供方。用 `--jr-version` 换宿主，命令来源应不变。`global-jr check` 只核对全局入口。
+3. [切换、回退](../../plugins/launcher/docs/managed.md#切换与回退默认版)各自只写 `default.json`。比对集合、部署入口、项目与 Home 的声明、锁和链接原文，均应不变。另有发行直链时核对它仍到原制品。
+4. 回退后 `pointer.id` 恢复原值，`pointer.previous` 指向刚换下的安装，三次 `pointer.revision` 各不相同。重放切换确认应失败。
 
 ### 核对全局短命令
 

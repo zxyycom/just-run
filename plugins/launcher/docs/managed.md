@@ -5,7 +5,7 @@
 
 ## 找到部署
 
-使用 Node.js 24.18+。先取得可信的独立部署目录；从源码制备见[部署受管入口](../../../docs/development/build.md#部署受管入口)。
+使用 Node.js 24.18+ 和可信的 PATH。先取得独立部署目录；从源码制备见[部署受管入口](../../../docs/development/build.md#部署受管入口)。
 部署根与项目、`JR_HOME` 分开，只有受信用户能写入。下例用 Bash，把 `deploy` 换成部署的绝对路径，后续都用这三个入口：
 
 ```bash
@@ -16,12 +16,65 @@ global="$deploy/bin/global-jr"
 "$admin" status
 ```
 
-先核对 `dir` 和 `errors`。有错误时先[核查现场](#中断和重备)。`hosts` 只列已加入的安装；空白部署先[准备候选](#准备候选)。
-已有安装时，查 `hosts[].ok`、集合修订 `revision`、默认身份 `pointer.id` 和默认引用修订 `pointer.revision`，再[从项目子目录核对选版](#从项目子目录核对选版)。
+核对 `dir` 和 `errors`。有错误时先[核查现场](#中断和重备)。`hosts` 只列已加入的安装。
+用 `"$admin" --help` 看命令列表，或用 `"$admin" add --help` 查单个命令。
+
+- 已有安装：查 `hosts[].ok`、集合修订 `revision`、默认身份 `pointer.id` 和引用修订 `pointer.revision`，再核对选版。
+- 空白部署：先[准备候选](#准备候选)，再[确认加入并设置初始默认版](#预览并加入)。
+
+## 从项目子目录核对选版
+
+在项目子目录执行。先把 `lab` 设为独立空目录的绝对路径，只用于全局自检，以免自定义全局命令遮住 `check`：
+
+```bash
+"$jr" --jr-explain
+"$global" --jr-home "$lab" --jr-explain
+"$global" --jr-home "$lab" check
+```
+
+解释列出部署默认版 `defaultVersion`（已设置时）、拟用的 `host`、`entry`、调用环境 `call`、选择原因 `reason` 和依据 `evidence`，不执行目标命令。
+后两条核对的是**全局**入口。验证项目执行时，用第一条相同的环境去掉 `--jr-explain`，运行项目实际提供的命令。
+
+未[按次指定宿主](#按次指定版本和环境)时，受管 `jr` 向上找最近的 `jr.yaml`，只看同目录 `package.json` 的 `dependencies` 或 `devDependencies` 直接声明的 `just-run`。
+
+| 条件 | 选择 |
+| --- | --- |
+| 有直接声明和适用的 pnpm 锁 | `locked`：按当前成员的精确版本、原包完整性和锁能证明的来源唯一匹配。锁未给来源时，版本和摘要也必须唯一命中。工作区不借用其他成员的解析 |
+| 直接声明 SemVer 版本或范围且确认无锁 | `range`：从集合取唯一的最高匹配版；要选预发布版，范围须明确包含它 |
+| 没有直接声明、没有项目或命中全局根及其别名 | `default`：选默认版。没有直接声明就不查锁 |
+| 受管 `global-jr` | `default`：跳过项目选版，按全局环境找命令 |
+
+选版和解释都离线进行，不运行项目里的 bin、pnpm 或安装钩子。要求不匹配、选择有歧义或安装核验失败时停止。
+
+有直接声明时，坏锁、缺成员或规格不符都不能当作无锁。本地压缩包的 `file:` 声明必须有锁，解析出的路径须匹配准备时记录的来源。
+
+坏项目中可用上面的 `global-jr` 自检绕行。`jr` 即便用了默认宿主，仍按[最近项目找命令](../README.md#确认用的是哪一份-jr)，缺命令不回退。`global-jr run` 或 `--in` 仍可[操作项目](../../../docs/composition/tools.md#选择操作范围)。
+
+### 用两个项目试选版
+
+假设已加入 `0.2.0` 和 `0.3.0` 各一份。把 `notes` 设为[笔记示例](../../../examples/command-tree/README.md)的绝对路径，在工作区外的新目录运行。用上文的 `jr` 和 `lab`，在同一终端执行：
+
+```bash
+for version in 0.2.0 0.3.0; do
+  mkdir "$version" || break
+  cp -R "$notes/." "$version/" || break
+  printf '{"dependencies":{"just-run":"%s"}}\n' "$version" > "$version/package.json" || break
+  mkdir "$version/sub" || break
+  (
+    cd "$version/sub" || exit 1
+    "$jr" --jr-home "$lab" --jr-explain || exit 1
+    "$jr" --jr-home "$lab" notes count "Quick start"
+  ) || break
+done
+```
+
+两个项目都没有锁，`reason` 应为 `range`。核对 `host.version` 分别为 `0.2.0`、`0.3.0`，两次计数都是 `11`。切换默认版后，回到两个子目录重复最后两条命令，项目选版应保持不变。
 
 ## 准备候选
 
-准备系统 tar 和 pnpm 11.9.0。**用可信的 PATH 运行 `prepare`**：即使用绝对路径调用 `jr-admin`，它仍从调用者的 PATH 查找 pnpm 可执行文件。只保留可信的绝对目录，排除当前目录和项目的 `node_modules/.bin`。准备会离线安装依赖并执行候选的自检，只对已获准执行的包和依赖操作。
+准备系统 tar 和 pnpm 11.9.0。`prepare` 会离线安装依赖并执行候选的自检，只对已获准执行的包和依赖操作。
+
+**先核对 PATH**。即使指定 `jr-admin` 的绝对路径，仍会从 PATH 查找 pnpm。只保留可信的绝对目录，排除当前目录和项目的 `node_modules/.bin`。
 
 - `archive`：受信的 `just-run` 普通 Node 包 `.tgz` 的绝对路径，含 `bin/jr.js` 和 `bin/global-jr.js`。不能传发行 ZIP 或单文件。
 - `sri`：独立核实的原包 SHA-512 SRI（`sha512-` 加 Base64）。项目锁只供匹配。不要把未知包自己附带的摘要当作信任依据。
@@ -33,8 +86,8 @@ global="$deploy/bin/global-jr"
 
 来源默认是 `file:` 加原包绝对路径。若从备份恢复或按已核实的其他来源准备，追加 `--source "$source"` 指明原来源，例如 `file:/srv/packages/just-run.tgz`。它不下载文件；不要传凭据。
 
-核对输出的 `source`、`integrity`、`version`、安装根 `root` 和 `bins`。`id` 还区分冻结锁和安装内容的摘要，**同版不一定是同一安装**。保存完整 `id` 并赋给 `candidate`，首装中断时用它核对原目标。
-选一个独立的空目录作为 `lab`，先试候选；此时其他调用不会自动选它。
+核对输出的 `source`、`integrity`、`version`、安装根 `root` 和 `bins`。`id` 还计入冻结锁和静态文件摘要，**同版不一定是同一安装**。保存完整 `id` 并赋给 `candidate`，首装中断时用它核对原目标。
+把 `lab` 设为独立空目录的绝对路径，先试候选；新候选尚未加入，其他调用不会自动选它。
 
 ```bash
 "$global" --jr-try "$candidate" --jr-home "$lab" --jr-explain
@@ -69,7 +122,9 @@ global="$deploy/bin/global-jr"
 有变化时，`jr-admin` 取得部署独占锁，重新核对集合与默认引用的修订、安装和预览所用的项目与 Home 资料，再校验 `token`。重验失败时重新预览并审阅差异。
 发布成功应见 `applied: true`，对照 `published` 和 `status` 的修订及默认身份。无变化时 `applied: false`，不写入。
 
-**以后只增加可选安装**：重新准备、试用，把 `candidate` 换成新身份。去掉 `--initial`，先运行下列第一条，审阅后用新 `token` 执行第二条。
+### 增加可选安装
+
+重新准备、试用，把 `candidate` 换成新身份。去掉 `--initial`，先运行第一条，审阅后用新 `token` 执行第二条。
 
 ```bash
 "$admin" add "$candidate" --project "$project" --home "$root"
@@ -77,33 +132,6 @@ global="$deploy/bin/global-jr"
 ```
 
 这次只更新集合。例如无锁项目声明 `^0.2.0`，最高匹配版从 `0.2.7` 变为 `0.2.8`，确认加入后即改选；若最高版对应多个安装，可能变为歧义。**回退默认版不会撤销加入。**
-
-## 从项目子目录核对选版
-
-在项目的子目录执行。用独立空 Home `lab` 做全局自检，避免自定义全局命令遮住 `check`：
-
-```bash
-"$jr" --jr-explain
-"$global" --jr-home "$lab" --jr-explain
-"$global" --jr-home "$lab" check
-```
-
-解释只输出拟用的 `host`、`entry`、调用环境 `call`、选择原因 `reason` 和依据 `evidence` 等，不执行目标命令。
-后两条核对的是**全局**入口。验证项目执行时，用第一条相同的环境去掉 `--jr-explain`，运行项目实际提供的命令。
-
-受管 `jr` 从工作目录向上查最近的 `jr.yaml`。子目录只有 `package.json` 不另立 JR 项目。
-只看与 `jr.yaml` 同目录的 `package.json` 在 `dependencies` 或 `devDependencies` 直接声明的 `just-run`。
-
-| 条件 | 选择 |
-| --- | --- |
-| 有适用的 pnpm 锁 | `locked`：按当前成员的精确版本、原包完整性和锁能证明的来源唯一匹配。锁未给来源时，版本和摘要也必须唯一命中。工作区不借用其他成员的解析 |
-| 有声明且确认无锁 | `range`：从集合取唯一的最高 SemVer 匹配版；要选预发布版，范围须明确包含它 |
-| 没有直接声明、没有项目或命中全局根及其别名 | `default`：选默认版。没有直接声明就不查锁 |
-| 受管 `global-jr` | `default`：跳过项目选版，按全局环境找命令 |
-
-锁损坏、缺成员、声明不符、无匹配、歧义或安装核验失败都会停止。核对当前成员的声明和锁；本地压缩包的 `file:` 来源要与准备时的绝对路径一致。选版和解释都离线进行，不运行项目里的 bin、pnpm 或安装钩子。
-
-坏项目中可用上面的 `global-jr` 自检绕行。`jr` 即便用了默认宿主，仍按[最近项目找命令](../README.md#确认用的是哪一份-jr)，缺命令不回退。`global-jr run` 或 `--in` 仍可[操作项目](../../../docs/composition/tools.md#选择操作范围)。
 
 ## 按次指定版本和环境
 
@@ -113,7 +141,7 @@ global="$deploy/bin/global-jr"
 - `--jr-home` 选择这次的 `JR_HOME`，`--jr-cwd` 选择工作目录。省略时沿用调用环境。`--in` 选操作对象，普通 [`--version`](../../install/docs/releases.md#临时试用) 选发行依赖。
 - `--jr-explain` 只解释；`--jr-follow` 只用于[新建短命令](../../install/docs/commands.md#让短命令跟随默认版)。
 
-例如，把 `dev` 设为 `status` 中已加入的安装身份，`candidate` 设为待试身份，`project` 和 `lab` 用绝对路径。以下 Bash 会话函数只简写普通参数：
+例如，把 `dev` 设为 `status` 中已加入的安装身份，`candidate` 设为待试身份，`project` 和 `lab` 分别指向项目和独立空目录。可用 Bash 会话函数简写：
 
 ```bash
 jr-dev() { "$jr" --jr-version "$dev" --jr-home "$lab" --jr-cwd "$project" "$@"; }
@@ -122,7 +150,7 @@ jr-dev --jr-explain
 jr-try --jr-explain
 ```
 
-应分别看到 `explicit` 和 `trial`。在受信的[笔记项目](../../../examples/command-tree/README.md)可用 `jr-try notes count "Quick start"` 核对结果 `11`。函数不会发现源码或准备依赖。执行仍须满足所选路径的[宿主要求](../../../docs/composition/manifest.md#核对-jr-宿主版本)，不兼容时不会重选。
+应分别看到 `explicit` 和 `trial`。若 `project` 指向受信的[笔记项目](../../../examples/command-tree/README.md)，运行 `jr-try notes count "Quick start"` 应得 `11`。执行仍须满足所选路径的[宿主要求](../../../docs/composition/manifest.md#核对-jr-宿主版本)，不兼容时不会重选。
 
 ## 切换与回退默认版
 
@@ -131,7 +159,9 @@ jr-try --jr-explain
 - 下次调用时，受管 `global-jr`、按 `default` 选版的 `jr` 和显式跟随的短命令使用新默认版。
 - 按锁、范围或显式指定的宿主不变。固定链接和发行直链仍指向原入口。
 
-把 `candidate` 设为已加入的目标身份。沿用[预览与确认规则](#预览并加入)，每组第一条只读。核对 `target.id`；若有变化，`writes` 应只列出本部署的 `default.json`，再把本次 `token` 交给第二条。
+把 `candidate` 设为已加入的目标身份，`project` 和 `root` 分别指向要检查的项目和 Home。按[预览与确认规则](#预览并加入)逐条执行，每组第一条只读。
+
+核对 `target.id` 和影响范围。若有变化，`writes` 应只列出本部署的 `default.json`。获准后把本次返回的 `token` 赋给同名变量，再执行第二条。
 
 ```bash
 "$admin" switch "$candidate" --project "$project" --home "$root"

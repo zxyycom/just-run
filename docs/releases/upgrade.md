@@ -36,7 +36,7 @@
 
 - 入口来源字段从 `project` 改为同层的 `provider`，分别核对[公开入口、声明和绑定](../../plugins/manager/docs/query.md#读取查询结果)。
 - Node 宿主从 [`@just-run/runtime/actions`](../../plugins/runtime/README.md#按声明调用动作) 导入 `openActions`，用 `openActions({ in: "." })` 代替按目录打开的 `openProject`。
-- 旧短命令仍使用旧参数时，按[重建旧链接](../../plugins/install/docs/commands.md#重建旧链接)处理。
+- 旧短命令仍用 `project run` 或固定到普通包的 `bin/jr.js` 时，先[核实归属并重建](../../plugins/install/docs/commands.md#重建旧链接)。后者可能误调当前项目的 `exec`，即使执行成功也要核对提供方。
 
 ## 按用途迁移 `project`
 

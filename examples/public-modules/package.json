@@ -1,0 +1,10 @@
+{
+  "name": "image-demo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.9.0",
+  "devDependencies": {
+    "@types/node": "24.13.2",
+    "typescript": "7.0.2"
+  }
+}

@@ -11,6 +11,10 @@
     "format": {"enum": ["vercel", "openrouter"], "description": "当前路线的协议。限定候选协议请用 filter.format。"},
     "provider": {"type": "string", "description": "候选结果沿用的供应商 ID，默认与候选协议同名。"},
     "account": {"type": "string", "description": "接受已有请求的账户别名，仅检查格式。"},
+    "attemptId": {
+      "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "复用单次输入时只检查尝试号格式，不参与匹配。"
+    },
     "strict": {"type": "boolean", "description": "接受已有请求的 strict 设置。匹配范围始终是本地目录。"},
     "details": {"type": "boolean", "description": "列出逐题计划及筛选范围内的排除原因。"},
     "filter": {

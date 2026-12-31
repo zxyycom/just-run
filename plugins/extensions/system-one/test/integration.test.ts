@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { hash } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -217,6 +218,32 @@ test("单次文件不能注入动作、通道、执行开关或 JR 批次", asyn
   assert.deepEqual(await requests(), []);
 });
 
+test("单次文件和 JR 预检拒绝非小写 UUID v4 的尝试号，不回显输入或进入发送", async t => {
+  const { dir, requests } = await defaultChannel(t, { answers });
+  const { query, invoke } = await commands(manifest, "system-one");
+  const { registry } = await loadActions(consumer);
+  const validate = new Ajv({ strict: true }).compile(await query("schema"));
+  const file = join(dir, "invalid.json");
+  const id = randomUUID();
+  const sample = { ...singleExample({ kind: "boolean" }), input: "private-input" };
+  assert.ok(validate({ ...sample, attemptId: id }));
+  for (const attemptId of [
+    null, 1, "", "private-label", id + "\n", "A" + id.slice(1),
+    id.slice(0, 14) + "7" + id.slice(15), id.slice(0, 19) + "f" + id.slice(20),
+  ]) {
+    const data = { ...sample, attemptId };
+    assert.equal(validate(data), false);
+    assert.throws(() => preflight(expand({ run: { "$system-one": { ...data, via } } }, registry), registry), /attemptId/);
+    await writeFile(file, JSON.stringify(data));
+    const rejected = await invoke("run", file);
+    assert.equal(rejected.exitCode, 1);
+    assert.match(rejected.stderr, /attemptId.*UUID v4/);
+    assert.doesNotMatch(rejected.stderr, /private-/);
+  }
+  assert.deepEqual(await requests(), []);
+  assert.equal(existsSync(join(dir, "metrics.sqlite")), false);
+});
+
 test("JR check 和 check-media 省略 via 时不返回通道；显式回调只校验绑定，不调用", async t => {
   const { dir } = await offline(t);
   await writeFile(join(dir, "note.pdf"), "%PDF-1.7");
@@ -342,8 +369,9 @@ test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，�
   const first = channel("a");
   const second = channel("b");
   const input = [{ $read: 1 }, "原文", { file: "local.png" }, { $read: 2 }];
-  const data = { ...singleExample({ kind: "boolean" }), input };
-  const variants = { left: { via: { $a: {} } }, right: { via: { $b: {} } } };
+  const data = { ...singleExample({ kind: "boolean" }), input, details: true };
+  const attemptId = randomUUID();
+  const variants = { left: { via: { $a: {} } }, right: { via: { $b: {} }, attemptId } };
   const tasks = expand({ run: { "$system-one": data }, variants }, registry);
   const rows = await createRuntime(registry).run(tasks, "dual");
   assert.equal(first.length, 1);
@@ -360,7 +388,7 @@ test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，�
     },
   });
   assert.partialDeepStrictEqual(rows[0].result, { via: "$a", answers });
-  assert.partialDeepStrictEqual(rows[1].result, { via: "$b", answers });
+  assert.partialDeepStrictEqual(rows[1].result, { via: "$b", answers, attemptId });
 });
 
 test("JR 通道拒绝与回调返回缺少 answers 均原路失败，不重试或切换通道", async t => {
@@ -381,7 +409,7 @@ test("match 从单次文件和 JR 只读动作复用预检的逐题计划，不�
   const { dir } = await offline(t);
   const { query, invoke } = await commands(manifest, "system-one");
   const request = {
-    ...singleExample({ kind: "boolean" }), input: [{ file: "absent.mp4" }], details: true,
+    ...singleExample({ kind: "boolean" }), input: [{ file: "absent.mp4" }], details: true, attemptId: randomUUID(),
     questions: { hit: { locate: "签收", ranges: { start: [0, 2], end: [2, 4] } } },
   };
   const file = join(dir, "match.json");
@@ -400,9 +428,11 @@ test("match 从单次文件和 JR 只读动作复用预检的逐题计划，不�
   const tasks = project({ filter: { native: false } });
   const [row] = await createRuntime(registry).run(tasks, "match");
   assert.deepEqual(row.result, result);
-  const invalid: Record<string, Json>[] = [{ via }, { filter: { context: 0 } }, { filter: { native: "false" } }, { filters: {} }];
+  const invalid: Record<string, Json>[] = [
+    { via }, { attemptId: "label" }, { filter: { context: 0 } }, { filter: { native: "false" } }, { filters: {} },
+  ];
   for (const extra of invalid) {
-    assert.throws(() => preflight(project(extra), registry), /via|context|native|filters/);
+    assert.throws(() => preflight(project(extra), registry), /via|attemptId|context|native|filters/);
   }
   await writeFile(file, JSON.stringify({ ...request, filter: { format: "unknown" } }));
   assert.match((await invoke("match", file)).stderr, /filter.format/);
@@ -424,7 +454,7 @@ test("JR 与单次命令原样转交通道自己的别名，协议仍由 format 
   const { query, invoke } = await commands(manifest, "system-one");
   const request = {
     ...singleExample({ kind: "boolean" }), format: "openrouter", model: "nace-ai/drex-max-v2",
-    provider: "custom", account: "demo",
+    provider: "custom", account: "demo", details: true,
   };
   const { registry } = await loadActions(consumer);
   const send = t.mock.fn((_wire: Json) => response);
@@ -435,10 +465,11 @@ test("JR 与单次命令原样转交通道自己的别名，协议仍由 format 
   assert.equal(send.mock.callCount(), 1);
   assert.deepEqual(await requests(), []);
   const file = join(dir, "custom.json");
-  await writeFile(file, JSON.stringify(request));
+  const attemptId = randomUUID();
+  await writeFile(file, JSON.stringify({ ...request, attemptId }));
   const validate = new Ajv().compile(await query("schema"));
   assert.ok(validate(request));
-  assert.partialDeepStrictEqual(await query("run", file), { via: "$send", answers });
+  assert.partialDeepStrictEqual(await query("run", file), { via: "$send", answers, attemptId });
   const wires = await requests();
   assert.deepEqual(wires, [send.mock.calls[0].arguments[0]]);
   assert.partialDeepStrictEqual(wires[0], {

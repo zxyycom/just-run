@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { loadActions } from "../../../local/requests.ts";
@@ -215,8 +217,9 @@ test("取消已进入发送的单次 run：目标收到信号，取消不重发"
   await writeProviders({ local: provider("send", "via") });
   await writeValues({ via: "local" });
   const file = join(dir, "cancel.json");
+  const attemptId = randomUUID();
   await writeFile(file, JSON.stringify({
-    format: "vercel", model: "google/gemini-decision-2", input: "test", questions: { arrived: { boolean: "arrived?" } },
+    format: "vercel", model: "google/gemini-decision-2", attemptId, input: "test", questions: { arrived: { boolean: "arrived?" } },
   }));
   const target = await import(pathToFileURL(latch).href);
   const controller = new AbortController();
@@ -226,6 +229,9 @@ test("取消已进入发送的单次 run：目标收到信号，取消不重发"
   await assert.rejects(result, { name: "AbortError" });
   assert.equal(await target.stopped.promise, true);
   assert.equal(target.calls, 1);
+  using db = new DatabaseSync(join(dir, "metrics.sqlite"), { readOnly: true });
+  const rows = db.prepare("SELECT attempt_id, stage, outcome FROM system_one_requests").all();
+  assert.deepEqual(rows.map(row => [row.attempt_id, row.stage, row.outcome]), [[attemptId, "transport", "cancelled"]]);
 });
 
 test("未设置默认动作时离线入口可用；发送与刷新各自指出缺少的设置", async t => {

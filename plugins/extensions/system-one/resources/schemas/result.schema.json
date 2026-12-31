@@ -3,6 +3,10 @@
   "type": "object", "additionalProperties": false,
   "required": ["format", "provider", "via", "model", "resolvedModel", "answers", "usage", "elapsedMs"],
   "properties": {
+    "attemptId": {
+      "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "仅在调用方提供尝试号且 details 为 true 时原样返回。"
+    },
     "format": {"enum": ["vercel", "openrouter"]},
     "provider": {"type": "string", "minLength": 1},
     "via": {"type": "string", "pattern": "^\\$[^\\s$]+$"},

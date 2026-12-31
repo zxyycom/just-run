@@ -86,6 +86,7 @@ system-one check-media request.yaml
 
 - `strict: true`：检查和发送都要求已登记的型号与协议组合。
 - `details: true`：按题目 ID 返回 `questionPlan`，显示原生、候选单选或逐项判断的展开方式。候选定位的 `none` 计入候选数，逐项判断时只作排除条件。
+- `attemptId`：用发送前保存的随机号[逐笔核对统计](#按尝试号核对统计)。可用 `system-one schema` 确认当前版本是否支持。
 
 ### 在 Node 中离线检查
 
@@ -150,7 +151,22 @@ console.log(result.mode, result.questions[0]); // check arrived
 
 `system-one metrics` 只显示本机配置，不检测依赖或打开数据库。查询和预检都不触发统计。观察动作失败、缺少可选包或写库失败只提示，不改判题结果、不换目标、不补发。
 
-记录只含路由、题型、计数、耗时、用量和结果状态。按 `via` 区分真实和模拟通道，行数不等于计费次数。缺失费用和用量为 SQL `NULL`，字节数仅在 `details: true` 时采集。
+记录包含路由、题型、计数、耗时、用量、结果状态和可选的尝试号，不含材料、题目、答案或账户。按 `via` 区分真实和模拟通道。缺失费用和用量为 SQL `NULL`，字节数仅在 `details: true` 时采集。
+
+### 按尝试号核对统计
+
+每次发送前用 `node -p "crypto.randomUUID()"` 生成新的小写 UUID v4。业务对应关系保存在本地，只把随机号填入单次文件或 `$system-one` 的顶层 `attemptId`。
+
+- **发送与结果**：格式不符会在发送前拒绝。尝试号不交给发送通道，仅在 `details: true` 时原样返回，停记也能返回。
+- **统计回调**：仅传号时，`onAttempt` 事件带有 `attemptId`，无需开启 `details`。若回调拒绝额外字段，先按[统计契约](resources/schemas/attempt.schema.json)升级再传号。JR 取消可能阻止回调执行。
+- **SQLite**：首次写入旧表时补列，旧行和未传号的行均为 `NULL`。`request_id` 仍是独立的行主键。丢失回执时，将保存的号码绑定到下方的 `?` 查询。
+
+```sql
+SELECT request_id, stage, outcome FROM system_one_requests WHERE attempt_id = ?;
+```
+
+每行表示进入过发送阶段，不证明供应商已受理或计费。`stage` 区分通道调用（`transport`）、解码（`decode`）和完成（`done`），`outcome` 表示结果。
+`attemptId` 不是查重或重试键。同号多行无法唯一归属。停记、取消或统计失败都可能没有记录，查不到不等于未发送，不能据此补发。
 
 ## 在 JR 项目中复用
 

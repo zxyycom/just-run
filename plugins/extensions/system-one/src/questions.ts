@@ -41,6 +41,7 @@ export type PlanningRequest = {
   format: "vercel" | "openrouter";
   strict?: boolean;
   details?: boolean;
+  attemptId?: string;
   provider?: string;
   account?: string;
   model: string;

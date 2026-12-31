@@ -85,7 +85,7 @@ exports:
           examples: [{file: '-'}]
         run <file>:
           call: ./commands.ts#runFile
-          description: 读取附件，经受信设置的默认通道发送，启用统计时记录本机用量；报错也可能计费，重试前先核对通道记录
+          description: 读取附件，经受信设置的默认通道发送，可用 attemptId 关联本机统计；报错也可能计费，重试前先核对通道记录
           docs: ./README.md#发送与读取答案
           examples: [{file: examples/single.yaml}]
   actions:
@@ -167,5 +167,5 @@ exports:
               questions:
                 arrived: {boolean: 已送达吗？}
           resultSchema: ./resources/schemas/result.schema.json
-          description: 经 via 指定的动作发送材料和附件，报错也可能计费，重试前先核对通道记录；可用 onAttempt 替代本机统计
+          description: 经 via 指定的动作发送材料和附件，报错也可能计费，重试前先核对通道记录；可用 onAttempt 替代本机统计，按 attemptId 关联
           docs: ./README.md#在-jr-项目中复用

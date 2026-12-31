@@ -23,8 +23,11 @@ CREATE TABLE IF NOT EXISTS system_one_requests (
   transport_ms REAL NOT NULL CHECK (transport_ms >= 0),
   decode_ms REAL CHECK (decode_ms >= 0),
   elapsed_ms REAL NOT NULL CHECK (elapsed_ms >= 0),
+  attempt_id TEXT,
   CHECK ((stage = 'done') = (outcome IN ('ok', 'refusal'))),
   CHECK ((stage = 'transport') = (decode_ms IS NULL))
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS system_one_requests_started_at ON system_one_requests(started_at);
+CREATE INDEX IF NOT EXISTS system_one_requests_attempt_id
+  ON system_one_requests(attempt_id) WHERE attempt_id IS NOT NULL;

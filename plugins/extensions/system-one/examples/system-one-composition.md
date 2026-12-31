@@ -55,18 +55,26 @@ run:
 先设 `SYSTEM_ONE_METRICS_DISABLED=1`，再运行 `global-jr run request.yaml`。
 `via: {$offline: {}}` 使用固定回答，预期首项 `result` 中的 `answers.arrived` 为 `{type: boolean, probability: 1}`。
 
-要观察这次尝试，在 `plugins` 中加入 `observe: ./observe.mjs`，在 `request.yaml` 的 `via` 旁加 `onAttempt: {$observe: {}}`。
-将以下内容保存为 `observe.mjs`，只在诊断流输出通道和状态：
+### 用事先保存的号码查回尝试
+
+在 `plugins` 中加入 `observe: ./observe.mjs`，在 `request.yaml` 的 `via` 旁加 `onAttempt: {$observe: {}}`。
+将以下内容保存为 `observe.mjs`，从[统计事件](../resources/schemas/attempt.schema.json)中只保存尝试号、通道和状态：
 
 ```js
-export default function observe({ via, outcome }) {
-  console.error(via, outcome);
+import { appendFile } from "node:fs/promises";
+
+export default async function observe({ attemptId, via, outcome }) {
+  const file = new URL("./attempts.jsonl", import.meta.url);
+  await appendFile(file, JSON.stringify({ attemptId, via, outcome }) + "\n");
   return null;
 }
 ```
 
-[停记开关](../README.md#可选统计)优先于回调。先保持停记重跑，应看不到 `$offline ok`。清除 `SYSTEM_ONE_METRICS_DISABLED`，确认隔离环境没有其他停记设置，再运行同一请求。
-这次诊断流应输出 `$offline ok`，答案不变。执行时校验[统计字段](../resources/schemas/attempt.schema.json)，回调完成后才返回。
+1. 保持[停记](../README.md#可选统计)，运行 `global-jr run request.yaml`。答案不变，`attempts.jsonl` 没有新增记录。
+2. 清除 `SYSTEM_ONE_METRICS_DISABLED`，确认没有其他停记设置。运行 `node -p "crypto.randomUUID()"`，把结果记在本地。
+   在 `via` 同级加上 `attemptId` 和 `details: true`，将刚才的号码填入 `attemptId`，保存文件。
+3. 再运行 `global-jr run request.yaml`，核对首项 `result.attemptId`。即使不看回执，也能用事前保存的号码在 `attempts.jsonl` 找到一行，`via` 为 `$offline`，`outcome` 为 `ok`。
+4. 仅在这个固定回答示例中，故意原样重跑一次。相同号码会命中两行，不能唯一归属。实际每次发送都应换新号。查不到记录也不能据此补发，见[按尝试号核对统计](../README.md#按尝试号核对统计)。
 
 ## 预览 Magpie 批次
 

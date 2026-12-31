@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { expand } from "../../../dsl/request.ts";
-import type { Json } from "../../../contracts/model.ts";
+import { object, type Json } from "../../../contracts/model.ts";
 import { loadActions } from "../../../local/requests.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import decide, { type Attempt } from "../src/action.ts";
@@ -84,8 +85,10 @@ test("查询、预检和显式停记都不创建数据库", async t => {
   process.env.SYSTEM_ONE_METRICS_DISABLED = "1";
   assert.equal((await query("metrics")).enabled, false);
   const { registry } = await loadActions(consumer);
-  const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $offline: {} } } } }, registry);
-  await createRuntime(registry).run(task, "disabled");
+  const attemptId = randomUUID();
+  const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $offline: {} }, details: true, attemptId } } }, registry);
+  const [row] = await createRuntime(registry).run(task, "disabled");
+  assert.partialDeepStrictEqual(row.result, { attemptId, answers: { arrived: { probability: 1 } } });
   assert.equal(existsSync(database), false);
 });
 
@@ -124,11 +127,13 @@ test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区
   createSharedDatabase(database);
   const { query } = await commands(manifest, "system-one");
   const file = join(dir, "sensitive-file.json");
+  const attemptId = randomUUID();
   await writeFile(file, JSON.stringify({
-    ...singleExample({ kind: "boolean" }), input: "sensitive-input", account: "sensitive-account", details: true,
+    ...singleExample({ kind: "boolean" }), input: "sensitive-input", account: "sensitive-account", details: true, attemptId,
     questions: { "sensitive-id": { boolean: "sensitive-question" } },
   }));
   const result = await query("run", file);
+  assert.equal(result.attemptId, attemptId);
   const { registry } = await loadActions(consumer);
   registry.set("deny", { version: "local", plugin: { default: () => ({ answers: { arrived: { type: "refusal" } } }) } });
   const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $deny: {} } } } }, registry);
@@ -136,13 +141,14 @@ test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区
   const attempts = rows(database);
   assert.equal(attempts.length, 2);
   assert.notEqual(attempts[0].request_id, attempts[1].request_id);
+  assert.notEqual(attempts[0].request_id, attemptId);
   assert.partialDeepStrictEqual({ ...attempts[0] }, {
-    outcome: "ok", stage: "done", provider: "vercel", via: "$send", question_types: '["boolean"]',
+    attempt_id: attemptId, outcome: "ok", stage: "done", provider: "vercel", via: "$send", question_types: '["boolean"]',
     question_count: 1, upstream_questions: 1,
     input_tokens: 13, output_tokens: 0, cost_usd: 0, request_bytes: result.requestBytes,
     response_bytes: result.responseBytes, other_value: "unchanged",
   });
-  assert.partialDeepStrictEqual({ ...attempts[1] }, { outcome: "refusal", cost_usd: null, request_bytes: null });
+  assert.partialDeepStrictEqual({ ...attempts[1] }, { attempt_id: null, outcome: "refusal", cost_usd: null, request_bytes: null });
   assert.equal((await requests()).length, 1);
   assert.equal(readFileSync(database).includes("sensitive-"), false);
 });
@@ -167,24 +173,26 @@ test("JR 显式观察替代本机写库；预检和停记均不触发，统计�
     via: { $send: {} }, onAttempt: { $observe: {} },
   };
   const runtime = createRuntime(registry);
-  const call = (id: string, action = "$system-one") =>
-    runtime.run(expand({ run: { [action]: input } }, registry), id);
-  await call("check", "$system-one.check");
+  const call = (id: string, attemptId: string, action = "$system-one") =>
+    runtime.run(expand({ run: { [action]: { ...input, attemptId } } }, registry), id);
+  const ok = randomUUID(), failed = randomUUID();
+  await call("check", ok, "$system-one.check");
   assert.equal(attempts.length, 0);
   assert.equal(send.mock.callCount(), 0);
-  const [row] = await call("ok");
+  const [row] = await call("ok", ok);
+  assert.ok(object(row.result) && !Object.hasOwn(row.result, "attemptId"));
   assert.partialDeepStrictEqual(row.result, { usage: { inputTokens: 7 } });
-  await assert.rejects(call("fail"), /channel-failed/);
+  await assert.rejects(call("fail", failed), /channel-failed/);
   assert.equal(attempts.length, 2);
   assert.partialDeepStrictEqual(attempts[0], {
-    via: "$send", stage: "done", outcome: "ok", usage: { inputTokens: 7 },
+    attemptId: ok, via: "$send", stage: "done", outcome: "ok", usage: { inputTokens: 7 },
   });
-  assert.partialDeepStrictEqual(attempts[1], { stage: "transport", outcome: "failed" });
+  assert.partialDeepStrictEqual(attempts[1], { attemptId: failed, stage: "transport", outcome: "failed" });
   assert.doesNotMatch(JSON.stringify(attempts), /private-|arrived|answers|channel-failed/);
   assert.equal(warn.mock.callCount(), 2);
   assert.doesNotMatch(JSON.stringify(warn.mock.calls.map(call => call.arguments)), /private-/);
   process.env.SYSTEM_ONE_METRICS_DISABLED = "1";
-  await assert.rejects(call("disabled"), /channel-failed/);
+  await assert.rejects(call("disabled", randomUUID()), /channel-failed/);
   assert.equal(attempts.length, 2);
   assert.equal(send.mock.callCount(), 3);
   assert.equal(existsSync(join(dir, "metrics.sqlite")), false);
@@ -201,21 +209,22 @@ test("区分通道与解码失败；统计库不能写时不改变模型结果�
   send.mock.mockImplementationOnce(() => ({ answers: {}, usage: { inputTokens: 8 } }), 1);
   registry.set("send", { version: "local", plugin: { default: send } });
   const runtime = createRuntime(registry);
-  const run = (id: string) => runtime.run(expand({
-    run: { "$system-one": { ...examples.boolean, details: true, via: { $send: {} } } },
+  const run = (id: string, attemptId: string) => runtime.run(expand({
+    run: { "$system-one": { ...examples.boolean, details: true, attemptId, via: { $send: {} } } },
   }, registry), id);
-  await assert.rejects(run("failed"), /sensitive-error/);
-  await assert.rejects(run("invalid"), /答案/);
+  const transport = randomUUID(), decode = randomUUID(), success = randomUUID();
+  await assert.rejects(run("failed", transport), /sensitive-error/);
+  await assert.rejects(run("invalid", decode), /答案/);
   const attempts = rows(database);
-  assert.deepEqual(attempts.map(row => [row.stage, row.outcome, row.input_tokens]), [
-    ["transport", "failed", null], ["decode", "failed", 8],
+  assert.deepEqual(attempts.map(row => [row.attempt_id, row.stage, row.outcome, row.input_tokens]), [
+    [transport, "transport", "failed", null], [decode, "decode", "failed", 8],
   ]);
   assert.equal(attempts[0].response_bytes, null);
   assert.equal(typeof attempts[1].response_bytes, "number");
   assert.equal(readFileSync(database).includes("sensitive-"), false);
   process.env.SYSTEM_ONE_METRICS_DB = dir;
   const warn = t.mock.method(console, "error", () => {});
-  assert.partialDeepStrictEqual((await run("success"))[0].result, { answers });
+  assert.partialDeepStrictEqual((await run("success", success))[0].result, { attemptId: success, answers });
   assert.equal(warn.mock.callCount(), 1);
   assert.equal(send.mock.callCount(), 3);
 });
@@ -248,6 +257,8 @@ test("等待统计回调完成，但不让回调改写调用结果", async t => 
 });
 
 test("发送前取消不记录；发送失败时保留通道错误并记录取消", async t => {
+  const attemptId = randomUUID();
+  const request = { ...examples.boolean, attemptId };
   const sendError = new Error("synthetic-send-cancel");
   const controller = new AbortController();
   const send = t.mock.fn(async () => {
@@ -255,14 +266,14 @@ test("发送前取消不记录；发送失败时保留通道错误并记录取�
     throw sendError;
   });
   const observe = t.mock.fn(async (_attempt: Attempt) => {});
-  await assert.rejects(decide(examples.boolean, send, AbortSignal.abort(), observe), { name: "AbortError" });
+  await assert.rejects(decide(request, send, AbortSignal.abort(), observe), { name: "AbortError" });
   assert.equal(send.mock.callCount(), 0);
   assert.equal(observe.mock.callCount(), 0);
-  await assert.rejects(decide(examples.boolean, send, controller.signal, observe), error => error === sendError);
+  await assert.rejects(decide(request, send, controller.signal, observe), error => error === sendError);
   assert.equal(send.mock.callCount(), 1);
   assert.equal(observe.mock.callCount(), 1);
   assert.partialDeepStrictEqual(observe.mock.calls[0].arguments[0], {
-    stage: "transport", outcome: "cancelled", timing: { decodeMs: null },
+    attemptId, stage: "transport", outcome: "cancelled", timing: { decodeMs: null },
   });
 });
 

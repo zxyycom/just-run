@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
@@ -41,8 +42,10 @@ test("未安装 Metrics 仍能检查和发送；按需写库失败只提示，�
 
   const file = join(dir, "optional.sqlite");
   process.env.SYSTEM_ONE_METRICS_DB = file;
-  const [row] = await runtime.run(tasks, "configured");
-  assert.partialDeepStrictEqual(row.result, { answers: { arrived: { probability: 1 } } });
+  const attemptId = randomUUID();
+  const tagged = expand({ run: { "$system-one": { ...input, attemptId, details: true } } }, registry);
+  const [row] = await runtime.run(tagged, "configured");
+  assert.partialDeepStrictEqual(row.result, { attemptId, answers: { arrived: { probability: 1 } } });
   assert.equal(loads, 1);
   assert.equal(warn.mock.callCount(), 1);
   assert.equal(send.mock.callCount(), 2);

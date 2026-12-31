@@ -4,6 +4,7 @@
 // 共享缓存可先复制到临时目录。
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -103,10 +104,12 @@ const schema: unknown = JSON.parse(node(project, cliInProject, "review", "judge"
 assert(schema && typeof schema === "object" && "properties" in schema);
 assert(schema.properties && typeof schema.properties === "object" && Object.hasOwn(schema.properties, "input"));
 assert(Object.hasOwn(schema.properties, "account"));
+assert(Object.hasOwn(schema.properties, "attemptId"));
 
 // 从消费目录按公开子路径加载制品。检查时即使不能导入 Settings，也能得到和命令一致的结果。
 const sample = join(root, "single.json");
-await writeFile(sample, JSON.stringify({ format: "vercel", model: "nace-ai/drex-max-v2",
+const attemptId = randomUUID();
+await writeFile(sample, JSON.stringify({ format: "vercel", model: "nace-ai/drex-max-v2", details: true, attemptId,
   input: "包裹已签收。", questions: { arrived: { boolean: "包裹已送达吗？" } } }));
 const checked: unknown = JSON.parse(node(project, "--input-type=module", "--eval", `
   import { readFileSync } from "node:fs";
@@ -135,5 +138,5 @@ await writeFile(join(settings, ".providers.yaml"), JSON.stringify({ providers: {
     allow: [{ plugin: "@just-run/system-one", profile: "default", field: "via" }] },
 } }));
 const sent: unknown = JSON.parse(node(project, cliInProject, "review", "judge", "run", sample));
-assert.partialDeepStrictEqual(sent, { via: "$send", answers: { arrived: { type: "boolean", probability: 1 } } });
+assert.partialDeepStrictEqual(sent, { via: "$send", attemptId, answers: { arrived: { type: "boolean", probability: 1 } } });
 console.log("System One：离线安装后未装 Magpie 和 Metrics，显式通道与全局设置选择的合成通道均能处理判断题。");

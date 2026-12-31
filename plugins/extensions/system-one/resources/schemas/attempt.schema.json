@@ -6,6 +6,10 @@
     "questionTypes", "mediaTypes", "questionCount", "upstreamQuestions", "candidates"
   ],
   "properties": {
+    "attemptId": {
+      "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "调用方提供的本地尝试号，与 details 无关。重号仍按不同尝试处理。"
+    },
     "startedAt": {"type": "string"},
     "model": {"type": "string"},
     "format": {"enum": ["vercel", "openrouter"]},

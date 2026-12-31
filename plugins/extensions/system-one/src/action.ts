@@ -49,6 +49,7 @@ function dimensions(plan: Plan) {
 
 type Timing = { prepareMs: number; encodeMs: number; transportMs: number; decodeMs: number | null };
 export type Attempt = ReturnType<typeof dimensions> & {
+  attemptId?: string;
   via: string;
   startedAt: string;
   stage: "transport" | "decode" | "done";
@@ -90,6 +91,8 @@ export default async function decide(
   const start = performance.now();
   checkActive(signal);
   const plan = prepare(request);
+  const { attemptId } = plan.input;
+  const correlation = attemptId && { attemptId };
   const channel = typeof transport === "function" ? explicitChannel(plan.via, transport) : transport;
   const prepared = performance.now();
   const { wire } = await encode(plan, settings, signal);
@@ -131,7 +134,7 @@ export default async function decide(
       ...reply,
       answers,
       elapsedMs: Math.round(end - start),
-      ...(plan.input.details && { timing, requestBytes, responseBytes }),
+      ...(plan.input.details && { ...correlation, timing, requestBytes, responseBytes }),
     };
   } finally {
     if (stage !== "done") {
@@ -143,7 +146,7 @@ export default async function decide(
     if (observe) {
       // 观察方不持有返回给调用方的用量或耗时对象。
       await reportAttempt(observe, () => ({
-        ...dimensions(plan), via, startedAt, stage, outcome, timing: { ...timing },
+        ...dimensions(plan), ...correlation, via, startedAt, stage, outcome, timing: { ...timing },
         ...(usage && { usage: { ...usage } }),
         ...(requestBytes !== undefined && { requestBytes }),
         ...(responseBytes !== undefined && { responseBytes }),

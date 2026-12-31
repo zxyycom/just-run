@@ -81,6 +81,7 @@ function invalid(data: unknown, errors: ErrorObject[]) {
   let error = errors[0];
   if (!error) return "输入不符合请求契约";
   const [field, id] = decodePath(error.instancePath);
+  if (field === "attemptId") return "attemptId：请为每次发送生成新的小写 UUID v4";
   if (field === "input") {
     const digest = errors.find(item => /^\/input\/\d+\/sha256$/.test(item.instancePath));
     if (digest) return decodePath(digest.instancePath).join(".") + "：需要 64 位十六进制 SHA-256";

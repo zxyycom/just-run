@@ -23,6 +23,10 @@
         "format": {"enum": ["vercel", "openrouter"], "description": "厂商协议，独立于发送动作。"},
         "strict": {"type": "boolean", "default": false, "description": "只允许本地适配目录已登记的型号和协议组合；不验证账户权限。"},
         "details": {"type": "boolean", "default": false, "description": "检查时返回逐题展开计划，发送时统计分阶段耗时和请求、响应 JSON 字节数。"},
+        "attemptId": {
+          "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "调用方每次发送前生成并保存的小写 UUID v4。仅供本地统计和详细执行结果关联，不传给发送通道。"
+        },
         "provider": {"type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$", "description": "发送目标的供应商 ID，缺省与 format 同名。"},
         "account": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "description": "发送通道解释的可选账户别名。"},
         "via": {

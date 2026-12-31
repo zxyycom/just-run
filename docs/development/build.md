@@ -18,7 +18,7 @@
 | 安装作者项目 | [`node tests/installation/management-author.integration.ts dist`](../../tests/installation/management-author.integration.ts) 直接调用随版管理动作，安装并启用临时作者目录，再从独立入口运行命令 |
 | 临时版本 | [`node tests/distribution/artifact-version.integration.ts`](../../tests/distribution/artifact-version.integration.ts) 核对临时版本及插件包的精确依赖，需 pnpm 11.9.0 和 tar |
 | 本地发行 | [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) 核对试版发行源、作者请求分派与失败边界，需 pnpm 11.9.0 和 tar |
-| JR 发行候选 | 按[本机复验候选](releasing.md#本机复验候选)生成并[验收附件](../../tests/distribution/release-assets.integration.ts)，核对从 ZIP 和离线包安装、模拟受管升级和失败后保留旧版 |
+| JR 发行候选 | 按[本机复验候选](releasing.md#本机复验候选)生成七文件，核对 ZIP 和离线包安装、受管升级、失败保留旧版，再用同批原件[验收公开 Node 包](releasing.md#验收公开-node-包) |
 | 离线交付应用 | 按[目录安装专项](../testing/entrypoints.md#从安装到查询)准备 pnpm 缓存，用同一份完整构建验证两处安装、现场覆盖和升级 |
 
 ## 将 JR 作为普通 Node 项目制包

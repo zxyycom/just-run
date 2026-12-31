@@ -1,10 +1,10 @@
 # 验证外部工具与可选项目
 
-[恢复依赖](../development/setup.md#从本仓运行)后，在 JR 根目录用 `bun run gate --scope integrations` 补验媒体输入、对象存储等。独立插件和制品另验。使用受信程序、合成输入和[隔离环境](strategy.md#隔离与证据)。
+[恢复依赖](../development/setup.md#从本仓运行)后在仓库根用 `bun run gate --scope integrations` 补验媒体和对象存储。独立插件和制品另验。用受信程序、合成输入和[隔离环境](strategy.md#隔离与证据)。
 
 ## 独立插件与统计库
 
-清单外插件先[点名准备](../development/setup.md#维护独立插件)。
+清单外插件先[点名准备](../development/setup.md#维护独立插件)。发行附件见[公开 Node 包验收](../development/releasing.md#验收公开-node-包)。
 
 | 对象 | 源码检查 | 观察点 |
 | --- | --- | --- |
@@ -34,11 +34,11 @@
 
 ### 离线制品联验
 
-以下两项可分别运行。打包机需同版的[完整 JR 构建](../development/build.md#独立构建-just-run)，`PATH` 中需有 Bun、pnpm 11.9.0 和 tar。
-将 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir` 分别指向独占的预热包存储和元数据缓存副本。
+以下两项各需同版[完整 JR 构建](../development/build.md#独立构建-just-run)和 `PATH` 中的 Bun、pnpm 11.9.0、tar。
+用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 分别指定独占的预热包存储和元数据缓存副本。
 
-**包已缓存不等于没有网络请求**。对尚未核验发布时间的锁，pnpm 11.9.0 即使使用 `--offline` 也可能查询元数据。
-保留默认校验，隔离外部源。需要时可用回环地址只读提供预热的原始元数据，核对实际请求去向。安装包移到新目录后能否只用 Node 安装，另行判断。
+**缓存不保证离线**。锁未核验发布时间时，`--offline` 也可能查询元数据。
+保留默认校验，隔离外部源，按需从回环地址只读提供预热的原始元数据并核对请求去向。移位后只用 Node 安装另验。
 
 #### 单独交付 Node 入口
 

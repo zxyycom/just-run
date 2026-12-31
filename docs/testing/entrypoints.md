@@ -89,6 +89,8 @@ node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.t
   注入撤链、写声明或锁、建链故障，核对原件和权限。遇并发替换应保留外来文件，按未恢复路径[核对换源记录](../../plugins/install/docs/dependencies.md#核对换源记录)。
 - **安装版**：[`node tests/distribution/tool-actions.integration.ts dist`](../../tests/distribution/tool-actions.integration.ts)（[独占的完整构建目录](../development/build.md#独立构建-just-run) `dist`、Bun、pnpm 11.9.0、tar）。
   同版异源时，`$manage.switchSource` 预览，CLI 确认，`$manage.deps` 应指向新源和候选目录。
+- **离线包试装后**：[`node tests/distribution/source-switch.integration.ts "<安装版 just-run.min.mjs>"`](../../tests/distribution/source-switch.integration.ts)。
+  B 缺入口清单时保留 A；同版同内容的 A → B → A 中，`jr-magpie`、`system-one` 两次改指，`object` 始终不建直链。
 - **[受管部署](#复跑受管入口集成测试)**：换源、切回后，`global-jr deps just-run` 的来源和版本应分别对应 0.3.0、0.4.0。
   两次 `default.json` 原文都不变，`global-jr check` 的 `jr` 和 `entry` 都应对应初始 0.4.0 宿主。
 

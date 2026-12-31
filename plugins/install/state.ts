@@ -138,9 +138,9 @@ export async function readStateFile(file: string) {
   return { file, info, text: info && await readFile(file, "utf8") };
 }
 
-type StateFile = Awaited<ReturnType<typeof readStateFile>>;
+export type StateFile = Awaited<ReturnType<typeof readStateFile>>;
 
-async function checkStateFile({ file, info, text }: StateFile) {
+export async function checkStateFile({ file, info, text }: StateFile) {
   const current = await readText(file);
   const now = await regularFile(file);
   if (current !== text || !sameFile(info, now) || info?.ctimeNs !== now?.ctimeNs) {
@@ -149,7 +149,7 @@ async function checkStateFile({ file, info, text }: StateFile) {
 }
 
 // 正向与回滚都先准备好临时文件。刷盘期间即使换入同内容的文件也不能覆盖。
-async function replaceChecked(before: StateFile, next: string | undefined) {
+async function replaceChecked(before: StateFile, next: string | undefined, mode?: number) {
   const { file } = before;
   if (next === undefined) {
     await checkStateFile(before);
@@ -160,9 +160,10 @@ async function replaceChecked(before: StateFile, next: string | undefined) {
   let staged: BigIntStats | undefined;
   try {
     {
-      await using handle = await open(tmp, "wx");
+      await using handle = await open(tmp, "wx", mode);
       staged = await handle.stat({ bigint: true });
       await writeFile(handle, next);
+      if (mode !== undefined && process.platform !== "win32") await handle.chmod(mode);
       await handle.sync();
     }
     if (!sameFile(staged, await regularFile(tmp))) throw new Error(tmp + "：临时文件已变化");
@@ -182,22 +183,29 @@ async function replaceChecked(before: StateFile, next: string | undefined) {
   return written;
 }
 
-async function publish(before: StateFile, next: string) {
-  const info = await replaceChecked(before, next);
-  return async () => { await replaceChecked({ file: before.file, text: next, info }, before.text); };
+// 换源还要保留原权限，并在建链后核对实际发布的文件。普通安装沿用原发布方式。
+type Publication = { preserveMode: boolean; files: StateFile[] };
+
+async function publish(before: StateFile, next: string, publication?: Publication) {
+  const mode = publication?.preserveMode && before.info ? Number(before.info.mode & 0o777n) : undefined;
+  const info = await replaceChecked(before, next, mode);
+  const written = { file: before.file, text: next, info };
+  publication?.files.push(written);
+  return async () => { await replaceChecked(written, before.text, mode); };
 }
 
 // 锁发布失败时在此恢复声明；发布成功后交给链接操作按相反次序撤销。
 export async function saveState(
   manifest: StateFile, next: string | undefined, lock: StateFile, result: string | undefined,
+  publication?: Publication,
 ) {
   await checkStateFile(manifest);
   await checkStateFile(lock);
   const undo: (() => Promise<void>)[] = [];
-  if (next !== undefined && next !== manifest.text) undo.push(await publish(manifest, next));
+  if (next !== undefined && next !== manifest.text) undo.push(await publish(manifest, next, publication));
   if (result === undefined || lock.text === result) return undo;
   try {
-    undo.push(await publish(lock, result));
+    undo.push(await publish(lock, result, publication));
     return undo;
   } catch (cause) {
     if (undo.length) {

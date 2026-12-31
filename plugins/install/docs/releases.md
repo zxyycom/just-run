@@ -1,12 +1,13 @@
 # 使用 JR 发行版
 
-先选[使用方](dependencies.md#选择使用方)。默认 `global-jr` 管理全局环境，加 `--in .` 管理当前目录的项目。每个使用方单独锁定依赖。Node 包由 [`add` 和 pnpm](dependencies.md#直接使用源码和包) 接入。
+先选[使用方](dependencies.md#选择使用方)。`global-jr` 的 `install`、`use` 和 `update` 默认管理全局环境，加 `--in .` 管理当前项目。每个使用方单独锁定依赖。Node 包由 [`add` 和 pnpm](dependencies.md#直接使用源码和包) 接入。
 
 要换的是**运行命令的 JR 宿主**时，先区分[按次指定版本](../../launcher/docs/managed.md#按次指定版本和环境)和[切换或回退受管默认版](../../launcher/docs/managed.md#切换与回退默认版)。下面的 `--version`、`use` 和 `update` 用于发行依赖。
 
 - 已在 `jr.yaml` 声明：用 [`global-jr install --in .` 恢复](dependencies.md#恢复已有依赖)。要复现锁定版本，见[按锁恢复](#按锁恢复)。
 - 首次启用：用 `use` [按名称选源](#按名称安装)或[指定发行清单](#指定发行清单)，不必先预取。要让 `jr` 在新终端可用，见[全局启用 JR](commands.md#全局启用-jr)。
 - 要换版：先[预取](#预取发行版)候选，在原项目[临时试用](#临时试用)，核对结果后再[持久切换](#持久切换)。
+- 已指定来源的全局别名要换源：用 [`switch-source`](#更换发行源) 准备、预览，再决定是否切换。
 - 还没有发行清单，只有受信源码目录：可[构建并在本机发布](#从作者目录安装)。
 
 ## 预取发行版
@@ -114,11 +115,66 @@ global-jr run request.yaml
 
 ### 更换发行源
 
-- 按名称声明且未写 `source` 时，即使已有锁，也可用 `global-jr use marker@2.0.0 --source local --in .` 改选并写入来源。把 `use` 换成 `install` 只会预取。
-- 已声明 `source` 时，`--source` 不能与它冲突。要把同名绑定换成另一份发行清单，先核对新来源，确认可[移除旧绑定](dependencies.md#移除依赖与处理失败)后，再[启用新清单](#指定发行清单)。这是两次操作，第二步失败不会自动恢复原绑定。
+`switch-source` 只更换当前 `JR_HOME` 的全局绑定。要改本地项目，核对并编辑项目声明，再[更新该别名](#持久切换)。
 
-更换全局 JR 发行源会影响[具名实例下次启动](../../service/docs/operations/instances.md#第一次启动)。先[核对实例和备份](commands.md#全局启用-jr)，用独立于旧链接的入口[准备会话函数](../../launcher/README.md#临时使用两个命令)。
-移除旧绑定会撤销受管链接，启用新版后须[重新创建链接并核对实际入口](commands.md#全局启用-jr)。
+**JR 自身换源**：用独立于旧链接的受信入口[准备会话函数](../../launcher/README.md#临时使用两个命令)。
+[具名实例下次启动](../../service/docs/operations/instances.md#第一次启动)按该 Home 的全局发行绑定选版，先[核对兼容性和备份](../../service/docs/operations/recovery.md#升级和回退)。
+换源不改受管默认版，不重启服务，切回也不恢复业务数据。
+
+#### 核对别名和来源
+
+用 `global-jr deps` 找全局别名，再用 `global-jr deps engine` 查详情。本例别名 `alias` 是 `engine`，发行名 `name` 是 `just-run`。`source: first` 只说明锁定来源。
+
+用 `global-jr inspect "$JR_HOME/jr.yaml"` 查看 `plugins.engine`。未设置 `JR_HOME` 时改用 `global-jr inspect ~/.jr/jr.yaml`。输出可能含私有绑定。
+
+- 已声明发行清单地址或显式写了 `source`，且有匹配的 `jr.lock`：可按下列步骤换源。`use` 会拒绝与声明冲突的来源。
+- 按名声明但没写 `source`：不能直接准备候选。获准后用 `global-jr use engine --source first` 把当前源写入声明，再用 `inspect` 核对。指定该发行版的 `install` 只会预取。
+
+#### 准备候选与只读预览
+
+首个参数填全局别名 `engine`。按名准备时，`--prepare` 填[新源](#默认目录与自定义源) `mirror` 中的发行名 `just-run`，可加精确版本。获准后取件到缓存，保留原绑定和链接：
+
+```sh
+global-jr switch-source engine --prepare just-run@0.4.0 --source mirror
+```
+
+按名切换会固定选中的精确版本。若直接指定发行清单，改用 `global-jr switch-source engine --prepare ./mirror/just-run/jr.yaml`。
+
+将返回的 `candidate` 路径存入同名变量，在同一 `JR_HOME` 只读预览。预览不下载、不运行项目代码：
+
+```sh
+global-jr switch-source engine ./app --candidate "$candidate"
+```
+
+`./app` 是位置参数，可列多个项目根目录或省略。项目只用于核对，不改项目锁。不要传 `--in`，写成 `-- --in` 会把 `--in` 当作项目目录。
+
+- 比对 `before`、`after` 的来源、版本和目录。看 `commands`、`actions` 的 `added`、`removed` 和 `provider`（同名换提供方）。即使同版，也要核对入口和摘要。
+- 逐条看 `links`：`retarget` 改指、`remove` 撤下、`none` 不部署，切回时还有 `restore`。有 `blocked` 时不给确认值，先[核对归属](commands.md#重建旧链接)。
+- 看 `projects`：`runtime` 将项目及其锁定提供方要求的宿主版本与换源前后的 JR 比较。只有导出 `jr` 的 `just-run` 才提供可比较的版本。
+  `providers` 的 `status` 核对声明与锁，`constraint` 只比较具名发行版的版本范围。
+
+`match` 只代表该项匹配。遇到 `conflict`、`unknown`，或重要调用方在 `unassessed` 范围内时，先另行核实。
+
+#### 确认与切回
+
+获准执行整份变更后，将本次的 `token` 存入变量 `token`，原样重传预览参数：
+
+```sh
+global-jr switch-source engine ./app --candidate "$candidate" --confirm "$token"
+```
+
+JR 在[全局安装互斥](dependencies.md#同一全局环境的写入冲突)下重验，再撤旧链、保存声明和锁、建新链。期间[直链会短暂缺失](commands.md#换版时找不到命令)。确认过期须重新预览。
+
+成功后保留 `backup` 和 `rollback`，重查 `deps`，在新终端核对实际命令和输出。更换 JR 时在项目外对已部署的入口运行 `jr check` 或 `global-jr check`，比对 `entry` 和目标目录。
+
+**切回**：将 `rollback` 存入同名变量。先执行第一行，核对原来源、版本和因导出消失而要补回的短命令。换用本次的**新确认值**，获准后才执行第二行。
+
+```sh
+global-jr switch-source engine ./app --rollback "$rollback"
+global-jr switch-source engine ./app --rollback "$rollback" --confirm "$token"
+```
+
+可捕获的失败会尝试[逆序恢复](dependencies.md#移除依赖与处理失败)。进程中断或提示恢复未完成时，保留现场与外来文件，先[核对换源记录](dependencies.md#核对换源记录)。
 
 ## 按锁恢复
 

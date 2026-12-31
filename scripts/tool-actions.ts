@@ -18,7 +18,7 @@ const providers = {
   "plugins/declarations/jr.yaml": ["describe", "entry", "documentation", "references"],
   "plugins/distribution/jr.yaml": ["build", "version", "publish", "checksums", "imports"],
   "plugins/manager/jr.yaml": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
-    "deps", "search", "show", "inspect"],
+    "deps", "search", "show", "inspect", "switchSource"],
 };
 export const toolManifests = new Set(Object.keys(providers));
 const shared = "plugins/tool-actions.mjs";

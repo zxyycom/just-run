@@ -80,6 +80,12 @@ export const update = management("update");
 export const remove = management("remove");
 export const link = management("link");
 export const unlink = management("unlink");
+export async function switchSource(input: unknown) {
+  if (!plainObject(input) || input.global !== true) throw new Error("换源只作用于全局环境，请明确指定 global: true");
+  const { global, ...args } = input;
+  const { manageDependencies } = await import("@just-run/install");
+  return manageDependencies("switch-source", args);
+}
 export const setup = async (input: unknown) => {
   const { apply, remove, profile } = fields(input, "setup", ["apply", "remove", "profile"]);
   const { setup: setupPath } = await import("./setup.ts");
@@ -186,6 +192,7 @@ function cliManagement(operation: ManagementOperation) {
 export const cliInstall = cliManagement("install");
 export const cliAdd = cliManagement("add");
 export const cliUse = cliManagement("use");
+export const cliSwitchSource = command(input => switchSource({ ...input, global: true }));
 export const cliUpdate = cliManagement("update");
 export const cliRemove = cliManagement("remove");
 export const cliLink = command(link);

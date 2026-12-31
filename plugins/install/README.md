@@ -6,7 +6,7 @@
 
 确认依赖来源、联网权限、允许改动的声明、锁、模块和缓存。涉及 pnpm 时还要核对[工作区共享范围](docs/dependencies.md#pnpm-与工作区)。
 
-- **终端**：下列示例使用默认的 [`global-jr`](../launcher/README.md#临时使用两个命令)。用 `--in` 指定[使用方目录](docs/dependencies.md#选择使用方)，省略它就管理全局环境。
+- **终端**：用默认的 [`global-jr`](../launcher/README.md#临时使用两个命令) 运行下表中的命令。加 `--in` 指定[使用方目录](docs/dependencies.md#选择使用方)，省略它就管理全局环境。
 - **JR 请求**：按 Manager 的[写入规则](../manager/README.md#指定写入目标)显式传 `in` 或 `global: true`。要读取结果接着做下一步，见[组合管理动作](../../docs/composition/tools.md#在请求中组合管理动作)。
 - **Node**：从 `@just-run/install` 导入 [`manageDependencies`](#从-node-管理依赖)，传使用方清单路径。**省略清单会操作全局环境**。
 
@@ -22,6 +22,8 @@
 | [移除绑定](docs/dependencies.md#移除依赖与处理失败) | `global-jr remove stamp --in .` | 先查仍在使用它的命令、请求和服务 |
 
 **不要用 `install .` 代替 `install --in .`**。`install` 和 `use` 把位置参数中的目录当作[待构建的作者项目](docs/releases.md#从作者目录安装)，会在本机发布。只对获准执行的受信源码这样做。
+
+**[为全局别名更换发行源](docs/releases.md#更换发行源)**：`global-jr switch-source` 只管理当前 `JR_HOME`，不接受 `--in`。先核对别名、发行名和显式声明的来源，再准备候选。
 
 按来源[核对安装结果](docs/dependencies.md#核对安装结果)。全局启用后要直接输入命令名，另行[部署命令链接](docs/commands.md)；创建链接和修改 PATH 分别授权。
 
@@ -64,7 +66,7 @@ const result = await manageDependencies("install", { frozenLockfile: true }, { c
 console.log(result.manifests);
 ```
 
-`command` 选上表中的操作名，`args.target` 是位置参数。无目标、无选项也要传 `{}`。
+`install`、`add`、`use`、`update`、`remove` 用 `args.target` 传位置参数。无目标、无选项也要传 `{}`。
 `args` 的 `source`、`frozenLockfile`、`latest` 分别对应 `--source`、`--frozen-lockfile`、`--latest`。
 
 按需要在 `location` 中补充：
@@ -72,3 +74,12 @@ console.log(result.manifests);
 - `resources`：含 `packages/bundled.json` 的完整 JR 资源目录，供 [pnpm 使用随版包](docs/dependencies.md#pnpm-与工作区)。
 - `buildAuthor`：从作者目录安装时必须提供的异步函数，接收作者清单路径、构建目录、发行目录，返回 `{ version, manifest }`。可用同版 `@just-run/build/author` 的 `buildAuthor`。
 - `launcherEntry`：为源码或包[创建命令链接](docs/commands.md#从请求或-node-宿主管理链接)时必填，指定能全局分派的 JR 启动文件。`link` 和 `unlink` 只作用于全局，不接受使用方清单。
+
+### 从 Node 更换全局发行源
+
+使用 `manageDependencies("switch-source", args)`，不传使用方清单。各步的 `args` 如下，返回字段见[换源指南](docs/releases.md#更换发行源)：
+
+1. 准备：`{alias: "engine", prepare: "just-run@0.4.0", source: "mirror"}`。`engine` 是全局别名，`just-run` 是发行名。
+   按地址准备则传 `prepare: "./mirror/just-run/jr.yaml"`，省略 `source`。
+2. 只读预览：`{alias: "engine", candidate, projects: ["./app"]}`，用上一步的 `candidate`。可选的 `projects` 仅用于核对。切回时传 `rollback` 代替 `candidate`。
+3. 获准后原样重传预览参数，加 `confirm: token`，值为本次预览的 `token`。

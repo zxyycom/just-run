@@ -12,7 +12,7 @@
 
 1. **准备发行源**。用受信来源的同版 `SHA256SUMS.txt` 核对 `just-run-<版本>.zip` 的 SHA-256，解压到新目录 `feed/`。保留并排的 `jr.yaml` 和版本目录供恢复或更新。也可[自行构建和发布](../../../docs/development/build.md#独立构建-just-run)。
 2. **准备启动文件**。从 `feed/` 的上一级[定义会话函数](../../launcher/README.md#临时使用两个命令)，把入口路径改成 `feed/<版本>/just-run.min.mjs`，替换实际版本号。也可用已安装的同版入口。
-3. **核对现状**。用 `global-jr check` 核对 `entry`，用 `global-jr deps` 查全局绑定。已有 JR 时按[持久切换](releases.md#持久切换)操作；若两个命令由同一次链接管理，先看[成对链接升级](#从旧版成对链接升级)。
+3. **核对现状**。用 `global-jr check` 核对 `entry`，用 `global-jr deps` 查全局绑定。已有 JR 时按[同源换版](releases.md#持久切换)或[更换发行源](releases.md#更换发行源)操作；若两个命令由同一次链接管理，先看[成对链接升级](#从旧版成对链接升级)。
 
 **首次启用**时，在 `feed/` 上一级逐条执行。`use` 写入全局声明和锁。要传发行清单文件，不是目录，也不是[目录安装](../../delivery/docs/directory.md#选择安装来源)的 `manifest.json`。
 
@@ -50,13 +50,14 @@ global-jr setup
 **发行版**的链接直接启动制品，无需 JR 分派入口。同一发行依赖换版时，若新版仍提供已链接的命令，JR 会[更新直链](#换版时找不到命令)；若不再提供，则撤销受管链接。
 
 定向接入或更新保留无关链接。另一工具接手同名命令时不继承旧链接，核对后重新 `link`。
+用 [`switch-source` 换源](releases.md#更换发行源)时，逐条核对将改指或撤下的直链，再一次确认整份变更。新增导出仍须另行部署。
 
 只撤链接用 `global-jr unlink notes`，保留绑定，仍可按别名调用。要移除整个工具，用 [`global-jr remove notebook`](dependencies.md#移除依赖与处理失败)。
 若 `link` 或 `unlink` 报“无法独占全局安装环境”，按[写入冲突](dependencies.md#同一全局环境的写入冲突)处理。
 
 ### 换版时找不到命令
 
-更新同一来源的全局发行依赖时，JR 先撤下需要替换的旧直链，保存全局声明和锁的变更后才创建新直链。这期间命令可能短暂缺失，PATH 也可能命中其他同名命令。已启动的进程不会因此切到新版。
+全局发行依赖换版或换源时，JR 先撤下需要替换的旧直链，保存全局声明和锁的变更后才创建新直链。这期间命令可能短暂缺失，PATH 也可能命中其他同名命令。已启动的进程不会因此切到新版。
 
 先等更新结束，不要抢先 `link`。若 `global-jr` 本身也在换版，保持原 `JR_HOME`，用独立于该链接的已核验入口[定义会话函数](../../launcher/README.md#临时使用两个命令)。
 
@@ -152,11 +153,10 @@ console.log(file);
 先备份 `JR_HOME`，备好已核验的新版 `just-run.min.mjs` 和发行清单。保持原来的 `JR_HOME`，在没有同名函数的 PowerShell 会话中按顺序操作：
 
 1. **升级前**，用支持成对撤销的旧入口执行 `global-jr unlink jr`。若撤销失败，或 `JR_HOME/bin` 中仍有同名文件，先停下核对来源，不要覆盖或删除冲突文件。
-2. 进入新版文件所在目录，设 `$env:JR_INVOKED_AS = 'global-jr'`。运行 `node ./just-run.min.mjs check` 核对入口。以下 `just-run` 换成全局清单中的实际依赖别名，**只选一种**：
-   - 按名称绑定且原约束不含目标版：确认可以固定版本后，运行 `node ./just-run.min.mjs use just-run@0.3.0`（以 0.3.0 为例）。
-   - 原发行源按现有声明会选中目标版：运行 `node ./just-run.min.mjs update just-run`。
-   - 需要改绑另一份发行清单：把已核对的新清单绝对路径存入 `$feed`，确认可以移除并能恢复原绑定。
-     依次执行 `node ./just-run.min.mjs remove just-run` 和 `node ./just-run.min.mjs use "$feed"`。
-3. 用 `node ./just-run.min.mjs deps just-run` 核对版本、目录和两个入口。换源后用新别名。
+2. 进入新版文件所在目录，设 `$env:JR_INVOKED_AS = 'global-jr'`。运行 `node ./just-run.min.mjs check` 核对入口。将下例的 `engine` 换成实际全局别名，**只选一种**：
+   - 按名称绑定且原约束不含目标版：确认可以固定版本后，运行 `node ./just-run.min.mjs use engine@0.3.0`（以 0.3.0 为例）。
+   - 原发行源按现有声明会选中目标版：运行 `node ./just-run.min.mjs update engine`。
+   - 已指定发行源，要为同一别名改绑另一份清单：按[更换发行源](releases.md#更换发行源)准备、预览和确认。已撤下的成对链接需要在第 4 步分别创建。
+3. 用 `node ./just-run.min.mjs deps engine` 核对发行名 `just-run`、版本、目录和两个入口。
 4. 按需执行 `node ./just-run.min.mjs link jr` 和 `node ./just-run.min.mjs link global-jr`。
 5. 关闭临时会话，在[新终端核对实际入口](#全局启用-jr)。只有 `jr` 时在项目外检查。

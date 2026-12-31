@@ -157,6 +157,7 @@ assert(object(provider) && provider.directory === dirname(builderFile));
 const manager = await action("manage.deps", { in: tool, alias: "manage" });
 assert(object(manager) && manager.directory === dirname(managerFile));
 assert(typeof manager.description === "string" && manager.description.trim());
+assert.partialDeepStrictEqual(manager.entries, [{ name: "switchSource", kind: "action" }]);
 // 只用安装版示例、动作与 CLI 查询。同一候选的点查仍须落在这份安装目录。
 const examples = join(dirname(managerFile), "examples");
 const found: unknown = JSON.parse(invoke(cli, examples, "search", "--in", ".", "--kind", "action", "--match", '{"examples":true}'));
@@ -238,6 +239,21 @@ assert.partialDeepStrictEqual(await action("make.checksums", attachments), { pat
 assert.equal(await readFile(sums, "utf8"), sha256 + "  jr.yaml\n");
 await action("make.checksums", { ...attachments, verify: true });
 assert.equal(invoke(join(localFeed, "1.0.0", "tree.mjs"), base, "read", "feed").trim(), "tree:feed");
+// 用随版管理动作准备并预览同版异源，再由安装版 CLI 消费该确认值。
+const mirror = join(base, "sample-mirror");
+await cp(localFeed, mirror, { recursive: true });
+const binding = { global: true, alias: "sample" };
+const original = join(localFeed, "jr.yaml");
+const target = join(mirror, "jr.yaml");
+await action("manage.use", { global: true, target: original });
+const prepared = await action("manage.switchSource", { ...binding, prepare: target });
+assert(object(prepared) && typeof prepared.candidate === "string");
+const review = await action("manage.switchSource", { ...binding, candidate: prepared.candidate });
+assert(object(review) && typeof review.token === "string");
+assert.partialDeepStrictEqual(review, { applied: false, before: { source: original }, after: { source: target } });
+invoke(cli, tool, "switch-source", binding.alias, "--candidate", prepared.candidate, "--confirm", review.token);
+assert.partialDeepStrictEqual(await action("manage.deps", binding), { source: target, directory: dirname(prepared.candidate) });
+await action("manage.remove", { global: true, target: binding.alias });
 // 单文件入口能构建，不代表随版动作也能加载离线打包器。用返回的路径直接安装。
 const offline = join(base, "offline.install.mjs");
 const bundled = await action("make.build", { target: "bundle", jr: dist, out: offline });

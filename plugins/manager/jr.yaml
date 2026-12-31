@@ -5,6 +5,7 @@ plugins:
   cliInstall: ./index.ts#cliInstall
   cliAdd: ./index.ts#cliAdd
   cliUse: ./index.ts#cliUse
+  cliSwitchSource: ./index.ts#cliSwitchSource
   cliUpdate: ./index.ts#cliUpdate
   cliRemove: ./index.ts#cliRemove
   cliLink: ./index.ts#cliLink
@@ -47,6 +48,26 @@ exports:
       examples:
         - {target: notes@2.0.0, source: local}
         - {target: marker@2.0.0, in: .}
+    switch-source <alias> [projects...]:
+      call: $cliSwitchSource
+      output: terminal
+      description: 为当前 JR_HOME 的全局别名换源。先准备，再预览来源、导出和直链，确认后切换
+      help: |-
+        首个参数填 deps 中的全局别名 alias，按名准备填新源的发行名 name。
+        deps 的 source 只说明锁定来源。用 inspect <全局清单路径> 核对声明：须有清单地址或显式 source，且有匹配的 jr.lock。
+        预览和确认时可在别名后列项目根目录作为位置参数，仅用于核对。不要传 --in，也不要用 -- 转交它。
+      options:
+        prepare: {type: string, description: "传发行清单地址，或配合 --source 传发行名[@精确版本]。只准备候选，可能联网，返回 candidate"}
+        source: $/defs/source
+        candidate: {type: string, description: 用同一 JR_HOME 返回的 candidate 路径只读预览，归属不明时不给 token}
+        rollback: {type: string, description: 用成功换源返回的 rollback 预览切回，包括因导出消失而撤下的链接}
+        confirm: {type: string, description: 核对每条链接后重传原预览参数，加此选项并传入本次 token。应用时旧直链会短暂缺失}
+      exclusive: [prepare, candidate, rollback]
+      examples:
+        - {alias: engine, prepare: just-run@0.4.0, source: mirror}
+        - {alias: engine, prepare: ./mirror/just-run/jr.yaml}
+        - {alias: engine, candidate: "<candidate>", projects: [./app]}
+        - {alias: engine, rollback: "<rollback>", projects: [./app]}
     update [target]:
       call: $cliUpdate
       output: terminal
@@ -142,6 +163,11 @@ exports:
     install: ./index.ts#install
     add: ./index.ts#add
     use: ./index.ts#use
+    switchSource:
+      module: ./index.ts#switchSource
+      description: "全局别名换源：指定 global: true，先 prepare，再按 candidate 或 rollback 预览，传 confirm 才切换。projects 仅用于核对"
+      examples:
+        - {global: true, alias: engine, prepare: just-run@0.4.0, source: mirror}
     update: ./index.ts#update
     remove: ./index.ts#remove
     link: ./index.ts#link

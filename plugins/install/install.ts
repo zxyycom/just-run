@@ -2,7 +2,7 @@ import { hash, randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { access, lstat, mkdir, mkdtempDisposable, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { absent, checkDirectory, regularFile } from "@just-run/paths";
+import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { isLockConflict, lockStore } from "@just-run/paths/lock";
 import { ArtifactChecks, materializeArtifact } from "@just-run/sources/artifact-store";
 import { digest } from "@just-run/contracts/json";
@@ -17,7 +17,11 @@ import { isPackageRef, isManifestAddress, registryName, type ReleaseRef, type De
 import { home, namedRelease } from "@just-run/sources/sources";
 import { localManifest } from "@just-run/sources/project";
 import { hasOwnCommands, readAll, type FullManifest } from "@just-run/declarations/manifest";
-import { manifestState, readStateFile, saveState } from "./state.ts";
+import { checkStateFile, manifestState, readStateFile, saveState, type StateFile } from "./state.ts";
+import {
+  differences, explicitRelease, preparedSource, prepareSource, projectImpact, provider, recoveryRecord,
+  reverseSource, switchEvidence, switchRequest, verifyCached, type SwitchArgs, type SwitchRequest,
+} from "./source-switch.ts";
 import { readText } from "@just-run/paths/text";
 import { packageAlias, planPackage } from "./package.ts";
 import { checkName, moduleParts, object, plainObject, text } from "@just-run/contracts";
@@ -44,6 +48,13 @@ function checkHome(root: string) {
   if (!sameLocation(root, home())) throw new Error(root + "：JR_HOME 已变化，请重新核对目标");
 }
 
+// 同一作者目录的各版发行清单分居不同目录，归属只取作者键，不取版本。
+function commandOwner(root: string, pin: Pin) {
+  const base = dirname(dirname(pin.source));
+  return !pin.sourceName && dirname(base) === join(root, "authors")
+    && pin.source === join(base, pin.version, "jr.yaml") ? base : identity(pin);
+}
+
 function commands(root: string, pins: Pins): Commands {
   checkHome(root);
   const entries: Commands = new Map();
@@ -52,10 +63,7 @@ function commands(root: string, pins: Pins): Commands {
     if (!cli.length) continue;
     // 同版所有命令共用缓存目录，计算目录需要序列化整棵锁定依赖树。
     const cache = directory(pin);
-    // 同一作者目录的各版发行清单分居不同目录，归属只取作者键，不取版本。
-    const base = dirname(dirname(pin.source));
-    const source = !pin.sourceName && dirname(base) === join(root, "authors")
-      && pin.source === join(base, pin.version, "jr.yaml") ? base : identity(pin);
+    const source = commandOwner(root, pin);
     for (const [name, path] of cli) {
       if (entries.has(name)) throw new Error("本机命令重名：" + name);
       entries.set(name, { alias, source, module: join(cache, typeof path === "string" ? path : path.module) });
@@ -65,6 +73,7 @@ function commands(root: string, pins: Pins): Commands {
 }
 
 const windows = process.platform === "win32";
+const otherExtensions = ["", ".exe", ".bat", ".com", ".ps1"];
 const linkAlias = /^[\w][\w.+-]*$/;
 
 function safeEntryPath(entry: unknown): entry is string {
@@ -127,7 +136,7 @@ function managedLink(name: string, link: Link, target: Target) {
   }
 }
 
-async function removeLink(root: string, { file, body, info }: Link) {
+async function checkLink(root: string, { file, body, info }: Link) {
   async function unchanged() {
     await checkDirectory(dirname(file), root);
     const now = await lstat(file, { bigint: true }).catch(absent);
@@ -135,9 +144,13 @@ async function removeLink(root: string, { file, body, info }: Link) {
       && info.ctimeNs === now.ctimeNs && info.mode === now.mode && info.size === now.size;
   }
   if (!await unchanged() || !body.equals(await readFile(file)) || !await unchanged()) {
-    throw new Error(file + "：撤销前命令链接已变化，请核对文件和原绑定后重试");
+    throw new Error(file + "：命令链接已变化，请核对文件和原绑定后重试");
   }
-  await unlink(file);
+}
+
+async function removeLink(root: string, link: Link) {
+  await checkLink(root, link);
+  await unlink(link.file);
 }
 
 async function restoreLink(root: string, { file, body, info }: Link) {
@@ -156,10 +169,13 @@ async function restoreLink(root: string, { file, body, info }: Link) {
 }
 
 async function changeLinks(
-  root: string, before: LinkedCommands, after: Commands, add: string[], save?: () => ReturnType<typeof saveState>,
+  root: string, before: LinkedCommands, after: Commands, add: { name: string; mode?: number }[],
+  save?: () => ReturnType<typeof saveState>,
+  finish?: (created: readonly Link[]) => Promise<void>,
 ) {
   checkHome(root);
   const undo: (() => Promise<void>)[] = [];
+  const created: Link[] = [];
   try {
     for (const [name, target] of before) {
       const next = after.get(name);
@@ -169,11 +185,11 @@ async function changeLinks(
       await removeLink(root, target);
       undo.push(() => restoreLink(root, target));
       // 旧工具不再提供命令时撤销部署；同名的新工具必须显式 link。
-      if (sameOwner) add.push(name);
+      if (sameOwner) add.push({ name });
     }
     // 发行直链不查绑定。换版期间允许暂时无链，不能让新命令先于新锁生效。
     if (save) undo.push(...await save());
-    for (const name of add) {
+    for (const { name, mode } of add) {
       const target = after.get(name);
       if (!target) throw new Error("未安装本机命令：" + name);
       if ("entry" in target) await checkEntry(name, target.entry);
@@ -182,23 +198,27 @@ async function changeLinks(
       await checkDirectory(dirname(file), root);
       await mkdir(dirname(file), { recursive: true });
       if (windows) {
-        for (const ext of ["", ".exe", ".bat", ".com", ".ps1"]) {
+        for (const ext of otherExtensions) {
           if (await lstat(join(dirname(file), name + ext)).catch(absent)) throw new Error("命令已存在：" + name);
         }
       }
-      await using handle = await open(file, "wx", 0o755);
+      await using handle = await open(file, "wx", mode ?? 0o755);
       const bytes = Buffer.from(body);
       let complete = false;
       try {
         await handle.writeFile(bytes);
+        if (mode !== undefined && !windows) await handle.chmod(mode);
         complete = true;
       } finally {
         // 写到一半也要先撤回占位。只认原句柄的身份和本次正文的字节前缀。
         const info = await handle.stat({ bigint: true });
         const written = complete ? bytes : bytes.subarray(0, Number(info.size));
-        undo.push(() => removeLink(root, { file, body: written, info }));
+        const link = { file, body: written, info };
+        if (finish) created.push(link);
+        undo.push(() => removeLink(root, link));
       }
     }
+    if (finish) await finish(created);
   } catch (cause) {
     const errors: unknown[] = [];
     for (const restore of undo.reverse()) {
@@ -441,7 +461,7 @@ async function manageLink(manifest: string, command: "link" | "unlink", target?:
       checkRuntime(pin.runtime, manifestLocation(pin));
       await materialize(pin, { repair: "global-jr install" });
     }
-    await changeLinks(root, new Map(), entries, [target]);
+    await changeLinks(root, new Map(), entries, [{ name: target }]);
   }
   return { command, file, names: [target], inPath: inCurrentPath(dirname(file)) };
 }
@@ -473,7 +493,9 @@ async function fetchTarget(
       const before = address(file, current.source);
       const sameAuthor = author && sameLocation(before, join(dirname(dirname(pin.source)), current.version, "jr.yaml"));
       if (current.sourceName || (!sameLocation(before, pin.source) && !sameAuthor)) {
-        throw new Error(alias + "：已启用其他来源，请先运行 " + managementCommand(file, "remove " + alias));
+        const hint = sameLocation(file, globalManifest()) ? "请用 global-jr switch-source --help 核对换源步骤"
+          : "请先运行 " + managementCommand(file, "remove " + alias);
+        throw new Error(alias + "：已启用其他来源，" + hint);
       }
     }
     const path = isAbsolute(pin.source) ? relative(dirname(file), pin.source).split(sep).join("/") : pin.source;
@@ -497,7 +519,8 @@ async function fetchTarget(
 
   // 先合成用户要求，再决定能否复用锁。沿用的锁定来源不自动变成声明约束。
   if (source && declared?.source && source !== declared.source) {
-    throw new Error(alias + "：--source 与声明的 " + declared.source + " 冲突，请先核对来源或更换别名");
+    const hint = sameLocation(file, globalManifest()) ? "；全局换源见 global-jr switch-source --help" : "";
+    throw new Error(alias + "：--source 与声明的 " + declared.source + " 冲突，请先核对来源或更换别名" + hint);
   }
   const ref: ReleaseRef = { ...declared, release: declared?.release ?? alias };
   if (source) ref.source = source;
@@ -719,18 +742,165 @@ async function projectManifest(path: string) {
   throw new Error(file + "：consumerManifest 不能指向全局环境 " + global + "；" + hint);
 }
 
-export async function manageDependencies(
-  command: Operation, args: Partial<Record<keyof Input, unknown>>, location: string | ManagementLocation = {},
+async function switchSource(file: string, request: SwitchRequest) {
+  const { alias } = request;
+  const root = dirname(file);
+  const lock = join(root, "jr.lock");
+  const evidence = switchEvidence();
+  const { watch } = evidence;
+  await watch(root);
+  await watch(file);
+  await watch(lock);
+  await watch(join(root, "sources.yaml"));
+  const original = await readStateFile(file);
+  const previous = await readStateFile(lock);
+  const state = await manifestState(file, original.text);
+  const old = consumerPins(lock, previous.text);
+  const binding = explicitRelease(file, alias, state.refs[alias], old[alias]);
+  const current = await localized(file, binding.pin);
+  checkHome(root);
+  checkRuntime(state.doc.runtime, file);
+  async function checkCandidate(pin: Pin) {
+    const next = await localized(file, pin);
+    if (commandOwner(root, current) === commandOwner(root, next) || sameLocation(current.source, next.source)) {
+      throw new Error(alias + "：仍为同一来源，请按原声明使用 use 或 update 换版");
+    }
+    checkReleaseRuntime(next);
+    await lockedDependencies(file, old)(next);
+    checkHome(root);
+    return next;
+  }
+  if (request.prepare !== undefined) {
+    const pin = await checkCandidate(await prepareSource(request.prepare));
+    const candidate = await materialize(pin, { validate: checkReleaseActions });
+    checkHome(root);
+    return { home: root, alias, candidate, ...provider(pin), applied: false };
+  }
+
+  // 到这里仅依赖本 Home 的缓存和声明。确认时在全局安装锁内重新走完整预览。
+  const selection = "rollback" in request
+    ? await reverseSource(file, alias, current, request.rollback, watch)
+    : await preparedSource(file, request.candidate, watch);
+  const candidate = await checkCandidate(selection.pin);
+  await verifyCached(current, watch, "global-jr install");
+  await verifyCached(candidate, watch, "global-jr switch-source " + alias + " --prepare <发行清单>");
+  state.change(alias, selection.ref);
+  const { next, definition } = await state.render();
+  checkRuntime(definition.runtime, file);
+  const plugins: Pins = Object.assign(Object.create(null), old, { [alias]: selection.pin });
+  const result = JSON.stringify({ plugins }, null, 2);
+  const pins: Pins = Object.create(null);
+  for (const [name, pin] of Object.entries(plugins)) pins[name] = name === alias ? candidate : await localized(file, pin);
+  const active = commands(root, pins);
+  const live = await liveEntries(definition, plugins, active);
+  await checkConsumer(definition, plugins, [], live.actions);
+  const commandsChanged = differences(current, candidate, "cli");
+  const bin = join(root, "bin");
+  await checkDirectory(bin, root);
+  if (!await watch(bin) && selection.restore.size) {
+    throw new Error(bin + "：原链接目录缺失，请先核对并恢复目录，再预览切回");
+  }
+  for (const { name } of commandsChanged) await watch(linkFile(root, name));
+  const before = await previousCommands(file, old, state.refs, {
+    active, affected: new Set([alias]), nextRefs: definition.refs, nextPins: plugins,
+  });
+  const originalProvider = provider(current, binding.ref);
+  for (const link of before.values()) {
+    if (link.alias !== alias || !("module" in link)) throw new Error(link.file + "：不是该别名的发行直链，不能接管");
+    // 迁址前的缓存足以证明可以撤链，但切回只能重建已经核验的原目录。
+    if (!relativeWithin(originalProvider.directory, link.module)) {
+      throw new Error(link.file + "：未指向当前锁定目录，请先核对原来源和链接");
+    }
+  }
+  const links = [];
+  const originals = [];
+  const add = [];
+  const changed = new Set([file, lock]);
+  for (const { name } of commandsChanged) {
+    const path = linkFile(root, name);
+    const owned = before.get(name);
+    const deployed = await watch(path);
+    const target = active.get(name);
+    const to = target?.alias === alias && "module" in target ? target.module : null;
+    let blocked = deployed && !owned;
+    if (windows && (owned || selection.restore.has(name))) {
+      for (const ext of otherExtensions) {
+        if (await watch(join(bin, name + ext))) blocked = true;
+      }
+    }
+    if (owned) {
+      await checkLink(root, owned);
+      originals.push({ name, file: path, body: owned.body.toString(), mode: Number(owned.info.mode & 0o777n) });
+    }
+    const action = blocked ? "blocked" : owned ? to ? "retarget" : "remove"
+      : selection.restore.has(name) && to ? "restore" : "none";
+    const deploy = action === "retarget" || action === "restore";
+    if (deploy) add.push({ name, mode: owned ? Number(owned.info.mode & 0o777n) : selection.restore.get(name) });
+    if (owned || deploy) changed.add(path);
+    links.push({ name, file: path, action, before: owned && "module" in owned ? owned.module : null, after: deploy ? to : null });
+  }
+  const projects = [];
+  for (const project of request.projects) projects.push(await projectImpact(root, project, current, candidate, watch));
+  const report = {
+    home: root, alias, before: originalProvider, after: provider(candidate, selection.ref),
+    commands: commandsChanged, actions: differences(current, candidate, "actions"), links, projects,
+    service: current.name === "just-run" || candidate.name === "just-run"
+      ? "具名实例下次启动需要本 Home 唯一导出 global-jr 的 just-run 发行绑定；请另查状态兼容性和备份" : null,
+    unassessed: ["未指定项目、PATH 和外部脚本", "动态调用、运行中的服务和业务数据"],
+  };
+  await evidence.verify();
+  checkHome(root);
+  const blocked = links.filter(link => link.action === "blocked");
+  if (blocked.length) {
+    const reason = blocked.map(link => link.file).join("、") + "：同名文件归属不明，不能接管，请核对原绑定和完整启动脚本";
+    if (request.confirm !== undefined) throw new Error(reason);
+    return { ...report, blocked: reason, applied: false };
+  }
+  const token = digest({
+    report, rollback: "rollback" in request ? request.rollback : null, original: original.text, previous: previous.text,
+    originals, next, result, definition: definition.doc, evidence: evidence.fingerprint(),
+  });
+  if (request.confirm === undefined) return { ...report, token, applied: false };
+  if (request.confirm !== token) throw new Error("换源确认值不符或已过期，请重新预览");
+
+  const record = await recoveryRecord(root, alias, original, previous, binding.ref, current, candidate, originals, token);
+  const published: StateFile[] = [];
+  const removed = links.filter(link => link.action === "remove");
+  try {
+    await evidence.verify();
+    await changeLinks(root, before, active, add,
+      async () => {
+        await checkDirectory(root, root);
+        checkHome(root);
+        return saveState(original, next, previous, result, { preserveMode: true, files: published });
+      },
+      async created => {
+        await evidence.verify(changed);
+        checkHome(root);
+        for (const state of published) await checkStateFile(state);
+        for (const link of created) await checkLink(root, link);
+        for (const link of removed) {
+          if (await lstat(link.file).catch(absent)) throw new Error(link.file + "：撤链后被占用");
+        }
+        await record.complete();
+      });
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "换源失败";
+    throw new Error(reason + "；请核对原声明、锁、链接和备份 " + record.backup, { cause });
+  }
+  return { ...report, applied: true, backup: record.backup, rollback: record.rollback };
+}
+
+export async function manageDependencies<C extends Operation | "switch-source">(
+  command: C, args: C extends "switch-source" ? SwitchArgs : Partial<Record<keyof Input, unknown>>,
+  location: string | ManagementLocation = {},
 ) {
   const { consumerManifest, resources, launcherEntry, buildAuthor } = managementLocation(location);
-  const input = managementInput(command, args);
-  const { target, source, latest, frozenLockfile } = input;
-  if ((command === "link" || command === "unlink") && consumerManifest !== undefined) {
+  if ((command === "link" || command === "unlink" || command === "switch-source") && consumerManifest !== undefined) {
     throw new Error(command + " 只作用于全局环境");
   }
   const manifest = globalManifest();
   const root = dirname(manifest);
-  await checkDirectory(root, root);
   // 锁以 Home 本身命名，避免 lockStore 为缺少绑定的操作创建 Home。
   // pnpm 另锁工作区；这里要等它完成写入或回滚后才能放行其他全局操作。
   await using guards = new AsyncDisposableStack();
@@ -743,6 +913,18 @@ export async function manageDependencies(
     await checkDirectory(root, root);
     checkHome(root);
   }
+  if (command === "switch-source") {
+    const request = switchRequest(args);
+    await checkDirectory(root, root);
+    if ("confirm" in request && request.confirm !== undefined) {
+      if (!await regularFile(manifest)) throw new Error(manifest + "：缺少全局声明，请重新预览");
+      await lockGlobal();
+    }
+    return await switchSource(manifest, request);
+  }
+  const input = managementInput(command, args);
+  const { target, source, latest, frozenLockfile } = input;
+  await checkDirectory(root, root);
   const targetedInstall = command === "install" && target;
   if (consumerManifest === undefined && !targetedInstall) await lockGlobal();
   if (command === "link" || command === "unlink") return await manageLink(manifest, command, target, launcherEntry);

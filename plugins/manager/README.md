@@ -55,6 +55,14 @@ run: {$manage.deps: {in: ., alias: manage}}
 
 动作返回[安装结果](../install/docs/dependencies.md#核对安装结果)，失败抛错。要把返回的别名交给下一步，见[接入后按别名查询](../../docs/composition/tools.md#接入后按别名查询)。
 
+**全局发行别名换源**：`$manage.switchSource` 和同名函数按 [Install 的换源步骤](../install/README.md#从-node-更换全局发行源)传参，每步都要另加 `global: true`，不接受 `in`。`projects` 只列要核对的项目根目录。
+
+下例只为全局别名 `engine` 准备发行版 `just-run`。下一步用 `result.candidate` 预览，获准后才传 `confirm`。
+
+```yaml
+run: {$manage.switchSource: {global: true, alias: engine, prepare: just-run@0.4.0, source: mirror}}
+```
+
 **全局链接**：例如[笔记工具](../install/docs/commands.md#管理独立命令)已全局接入，获准建链后用 `run: {$manage.link: {target: notes}}`，核对 `result.file`、`result.names` 和 `result.inPath`。
 只撤链接时换为 `$manage.unlink`。两者都按命令名操作，失败抛错。
 

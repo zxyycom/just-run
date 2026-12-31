@@ -2,7 +2,7 @@
 title: JR 云端验收限于 Linux，实际体验以使用者反馈为据
 id: 261231-limit-jr-cloud-checks-to-linux
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-31T12:18:36Z
 purpose: 让维护者分清发行检查能证明的结果和使用者实际遇到的情况
 background: 把本机试装和换源步骤搬到云端 Windows，仍然只是在复跑维护者预设的路径

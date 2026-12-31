@@ -319,4 +319,30 @@ const restored = await read(pointer);
 change.reject();
 assert.equal(await read(pointer), restored);
 assert.equal(await read(catalog), added);
-console.log("受管部署：双入口、A–D 选版、坏锁绕行、固定与跟随链接、候选加入、过期确认、默认切换和回退通过。");
+
+// 通过受管入口更换 Home 中的 JR 发行源；绑定版本改变，分派它的默认宿主仍是 initial。
+const feed = (version: string) => at("release-" + version + ".yaml");
+for (const version of [initial.version, b.version]) {
+  const file = version + ".mjs";
+  const script = 'console.log(JSON.stringify({jr:"' + version + '"}));';
+  await writeFile(at(file), script);
+  await writeFile(feed(version), JSON.stringify({
+    name: "just-run", version, exports: { cli: { jr: file, "global-jr": file } },
+    artifacts: { default: { [file]: { url: "./" + file, sha256: hash("sha256", script) } } },
+  }));
+}
+const globalJr = (...args: string[]) => invoke(root, bin("global-jr"), args);
+const switchSource = (...args: string[]) => globalJr("switch-source", "just-run", ...args);
+globalJr("use", feed(initial.version));
+const prepared = switchSource("--prepare", feed(b.version));
+let selection = ["--candidate", text(prepared.candidate, "候选清单")];
+for (const version of [b.version, initial.version]) {
+  const review = switchSource(...selection);
+  const applied = switchSource(...selection, "--confirm", text(review.token, "换源确认值"));
+  assert.equal(applied.applied, true);
+  assert.partialDeepStrictEqual(globalJr("deps", "just-run"), { source: feed(version), version });
+  assert.equal(await read(pointer), restored);
+  checkGlobal(root, initial, env.JR_HOME);
+  selection = ["--rollback", text(applied.rollback, "切回凭据")];
+}
+console.log("受管部署：双入口、A–D 选版、坏锁绕行、固定与跟随链接、候选加入、过期确认、默认切换与回退、全局换源与切回通过。");

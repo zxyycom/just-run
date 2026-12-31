@@ -789,9 +789,12 @@ async function switchSource(file: string, request: SwitchRequest) {
   checkRuntime(definition.runtime, file);
   const plugins: Pins = Object.assign(Object.create(null), old, { [alias]: selection.pin });
   const result = JSON.stringify({ plugins }, null, 2);
-  const pins: Pins = Object.create(null);
-  for (const [name, pin] of Object.entries(plugins)) pins[name] = name === alias ? candidate : await localized(file, pin);
-  const active = commands(root, pins);
+  const cliPins: Pins = Object.create(null);
+  for (const [name, pin] of Object.entries(plugins)) {
+    if (!Object.keys(pin.exports.cli ?? {}).length) continue;
+    cliPins[name] = name === alias ? candidate : await localized(file, pin);
+  }
+  const active = commands(root, cliPins);
   const live = await liveEntries(definition, plugins, active);
   await checkConsumer(definition, plugins, [], live.actions);
   const commandsChanged = differences(current, candidate, "cli");

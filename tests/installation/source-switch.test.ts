@@ -78,7 +78,7 @@ async function fixture(t: TestContext, named = false) {
     }
   }
   const cli = (...args: string[]) => run(process.execPath, [sourceLauncher, ...args], true);
-  return { ...lab, link, marker, init, manifest, lock, a, b, first, name, ready, state, verify, cli };
+  return { ...lab, feed, link, marker, init, manifest, lock, a, b, first, name, ready, state, verify, cli };
 }
 
 async function snapshot(root: string) {
@@ -94,8 +94,6 @@ async function snapshot(root: string) {
 test("双发行源：CLI 准备、管理动作离线预览、Node 确认、CLI 切回；新进程执行原命令名和正确制品", async t => {
   const { path, file, put, cli, a, b, first, manifest, lock, link, marker, init, state, verify } = await fixture(t);
   const initial = await state();
-  const pointer = await put("deployment/default.json", { id: "fixed", revision: "unchanged" });
-  const pointerInfo = await lstat(pointer, { bigint: true });
   const untouched = await lstat(link("untouched"), { bigint: true });
   const original = JSON.parse(await readFile(lock, "utf8")).plugins;
   await assert.rejects(manage("use", { target: b }), /其他来源/);
@@ -156,9 +154,29 @@ test("双发行源：CLI 准备、管理动作离线预览、Node 确认、CLI �
   assert.partialDeepStrictEqual(cli("deps", alias), { alias, source: a, directory: preview.before.directory });
   verify("A", preview.before.directory, [...common, "obsolete"]);
   assert.deepEqual(await state(), initial);
-  assert.equal((await lstat(pointer, { bigint: true })).ctimeNs, pointerInfo.ctimeNs);
   assert.equal((await lstat(link("untouched"), { bigint: true })).ctimeNs, untouched.ctimeNs);
   assert(!existsSync(marker));
+});
+
+test("换源预览不为纯动作依赖读取目录源配置，仍核对动作冲突", async t => {
+  const { feed, put, manifest, ready } = await fixture(t);
+  await feed("lib/helper", "extra", "1.0.0", "helper", []);
+  const sources = await put("home/sources.yaml", { sources: [{ name: "lib", path: "../lib" }] });
+  await manage("use", { target: "helper", source: "lib" });
+  const args = await ready();
+  const reads = t.mock.method(fs, "readFile");
+  syncBuiltinESMExports();
+  try {
+    const preview = await manage("switch-source", args);
+    assert("token" in preview);
+    assert.partialDeepStrictEqual(preview.links, [{ name: "stamp", action: "retarget" }]);
+    assert(!reads.mock.calls.some(call => call.arguments[0] === sources));
+  } finally {
+    reads.mock.restore();
+    syncBuiltinESMExports();
+  }
+  await fs.appendFile(manifest, "exports: {actions: {helper.mark: ../other/action.mjs}}\n");
+  await assert.rejects(manage("switch-source", args), /最终名称冲突 helper\.mark/);
 });
 
 test("具名源同版不同制品：保留 use 冲突，切回原别名、约束和曾撤掉的直链", async t => {

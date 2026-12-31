@@ -4,21 +4,21 @@
 
 ## Why
 
-已有样本说明如何读取快照。首次整理数据时，读者还需要知道去哪核对来源、怎样试验候选，以及试读失败后如何保证日常查询仍可用。
+安装后从空目录开始，读者既要找到同版样本，也要知道如何从获准资料整理新文件。直接改写正在使用的快照，一处字段错误就可能让日常查询失败。
 
 ## Outcome
 
-仅凭插件包、公开命令和合成样本，能独立准备、试读、切换、回退 `modelsSnapshot` 和 `aaSnapshot`。更新任一份时另一份仍然可查。
+仅凭完整插件包或独立命令、公开入口和随附的合成样本，能独立准备、试读、切换和回退 `modelsSnapshot` 与 `aaSnapshot`。更新任一份时另一份仍然可查。
 
 ## Scope
 
 ### Intended Change
 
-补齐插件 README 中的任务入口、对应指南和必要合成材料。说明从获准来源手工整理到本机文件的步骤；把数据获取与日常离线查询分开。
+由 System One 维护离线更新指南，复用两份合成样本。README 说明怎样定位随版资源，`models` 和 `benchmarks` 的帮助分别指出快照设置与指南。把资料整理、单次试读和日常启用分开。
 
 ### Resulting Impacts
 
-复核插件包文件清单和本地链接。沿用现有 Settings 优先级及只读命令，不引入下载器、定时更新、授权账户或新校验接口。
+同步插件包文件清单、独立命令资源映射和设置说明。从包外核对两条查询的主体用法、指南链接、示例路径与回退结果。沿用现有查询和设置优先级，不新增下载、自动更新、账户授权或校验接口。
 
 ## Success Criteria
 
@@ -28,4 +28,5 @@
 
 ## Affected Owners
 
-[System One README](../../plugins/extensions/system-one/README.md)、[设置](../../plugins/extensions/system-one/docs/settings.md)、[示例](../../plugins/extensions/system-one/examples)、[分发清单](../../plugins/extensions/system-one/package.json)。
+- 用法：[README](../../plugins/extensions/system-one/README.md#找到随版示例)、[更新指南](../../plugins/extensions/system-one/docs/snapshots.md)、[设置说明](../../plugins/extensions/system-one/docs/settings.md#受信本机设置)与[示例](../../plugins/extensions/system-one/examples)。
+- 入口与交付：[命令声明](../../plugins/extensions/system-one/jr.yaml)、[包文件清单](../../plugins/extensions/system-one/package.json)、[独立命令资源](../../plugins/extensions/system-one/resources.yaml)。

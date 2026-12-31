@@ -19,6 +19,7 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       version: ${{ steps.candidate.outputs.version }}
+      assets: ${{ steps.candidate.outputs.assets }}
       sums-hash: ${{ steps.candidate.outputs.sums-hash }}
     steps:
       - uses: actions/checkout@v6
@@ -67,54 +68,81 @@ jobs:
             args+=("$GITHUB_REF_NAME")
           fi
           bun run gate --all
-          bun run release "$RUNNER_TEMP/candidate" "${args[@]}"
-          cd "$RUNNER_TEMP/candidate"
-          files=("just-run-$version.zip" just-run.install.mjs just-run.min.mjs)
-          shopt -s dotglob nullglob
-          entries=(*)
-          [[ ${#entries[@]} == 4 ]]
-          for file in SHA256SUMS.txt "${files[@]}"; do
-            [[ -f "$file" && ! -L "$file" && -s "$file" ]]
-          done
+          sums_hash=$(bun run release ./candidate "${args[@]}" | jq -er '.sumsHash | select(test("^[0-9a-f]{64}$"))')
+          metrics=$(jq -er .version plugins/extensions/metrics/package.json)
+          store=$(jq -er .version plugins/extensions/object-store/package.json)
+          cd candidate
+          # Keep the same filename order as builder.checksums. Only Settings follows JR.
+          files=("just-run-$version.zip" "just-run-metrics-$metrics.tgz" "just-run-object-store-access-$store.tgz"
+                 "just-run-settings-$version.tgz" just-run.install.mjs just-run.min.mjs)
           sha256sum "${files[@]}" | diff -u SHA256SUMS.txt -
           unzip -tq "just-run-$version.zip"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "sums-hash=$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "assets=${files[*]}" >> "$GITHUB_OUTPUT"
+          echo "sums-hash=$sums_hash" >> "$GITHUB_OUTPUT"
+      - &verify
+        name: Verify the original manifest and exact asset set
+        shell: bash
+        env:
+          ASSETS: ${{ steps.candidate.outputs.assets || needs.build.outputs.assets }}
+          SUMS_HASH: ${{ steps.candidate.outputs.sums-hash || needs.build.outputs.sums-hash }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          [[ -d candidate && ! -L candidate ]]
+          cd candidate
+          shopt -s dotglob nullglob
+          entries=(*)
+          [[ ${#entries[@]} == 7 && "${entries[*]}" == "SHA256SUMS.txt $ASSETS" ]]
+          for file in "${entries[@]}"; do
+            [[ -f "$file" && ! -L "$file" && -s "$file" ]]
+          done
+          [[ "$SUMS_HASH" =~ ^[0-9a-f]{64}$ ]]
+          echo "$SUMS_HASH  SHA256SUMS.txt" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS.txt
+      - name: Restore and run the three public Node packages outside the checkout
+        env:
+          JR_PUBLIC_MODULES_REGISTRY: https://registry.npmjs.org/
+          pnpm_config_offline: 'false'
+        run: node tests/distribution/public-modules.integration.ts "$GITHUB_WORKSPACE/candidate"
+      - *verify
       - uses: actions/upload-artifact@v7
         id: upload
         with:
           name: jr-candidate-${{ github.run_id }}
-          path: ${{ runner.temp }}/candidate/
+          path: candidate/
           if-no-files-found: error
           retention-days: 30
 
   windows:
     needs: build
     runs-on: windows-latest
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       artifact-id: ${{ steps.verified.outputs.artifact-id }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /tests/distribution/source-switch.integration.ts
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - *node
+      - &require-id
+        name: Require a single original artifact ID before download
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
       - &download
         uses: actions/download-artifact@v8
         with:
-          # An empty ID input would mean "download all".
-          artifact-ids: ${{ needs.build.outputs.artifact-id || 'missing' }}
-          path: ${{ runner.temp }}/candidate
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: candidate
           merge-multiple: true
-      - &verify
-        name: Verify the original manifest and every asset
-        shell: bash
-        env:
-          SUMS_HASH: ${{ needs.build.outputs.sums-hash }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/candidate"
-          [[ "$SUMS_HASH" =~ ^[0-9a-f]{64}$ ]]
-          echo "$SUMS_HASH  SHA256SUMS.txt" | sha256sum --check --strict
-          sha256sum --check --strict SHA256SUMS.txt
-      - name: Install from the single file and run JR
+      - *verify
+      - name: Install from the single file, check JR and exercise source switching
         id: verified
         shell: bash
         env:
@@ -124,30 +152,34 @@ jobs:
           JR_INVOKED_AS: global-jr
         run: |
           set -euo pipefail
-          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
           mkdir "$RUNNER_TEMP/standalone"
+          cp candidate/just-run.install.mjs "$RUNNER_TEMP/standalone/"
           cd "$RUNNER_TEMP/standalone"
-          cp "$RUNNER_TEMP/candidate/just-run.install.mjs" .
           node --no-global-search-paths just-run.install.mjs --dir "$RUNNER_TEMP/installed"
           cd "$RUNNER_TEMP/installed"
           node -e 'require("node:assert/strict").equal(require("./manifest.json").identity.version, process.env.VERSION)'
+          cmp just-run.min.mjs "$GITHUB_WORKSPACE/candidate/just-run.min.mjs"
           node --no-global-search-paths just-run.min.mjs check
           node --no-global-search-paths just-run.min.mjs settings --help | grep -F 'global-jr settings'
+          node --no-global-search-paths "$GITHUB_WORKSPACE/tests/distribution/source-switch.integration.ts" ./just-run.min.mjs
           echo "artifact-id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+      - *verify
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
     needs: [build, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - *require-id
       - *download
       - *verify
       - name: Verify and publish without replacing assets
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
+          ASSETS: ${{ needs.build.outputs.assets }}
           ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
           VERIFIED_ID: ${{ needs.windows.outputs.artifact-id }}
         run: |
@@ -156,10 +188,12 @@ jobs:
           tag="v$VERSION"
           [[ "$GITHUB_REF_NAME" == "$tag" ]]
           repo="repos/$GITHUB_REPOSITORY"
-          cd "$RUNNER_TEMP/candidate"
+          cd candidate
+          read -ra files <<< "$ASSETS"
+          [[ ${#files[@]} == 6 ]]
           gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/docs/releases/$VERSION.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
           gh api --paginate "$repo/releases" | jq -es --arg tag "$tag" 'length > 0 and all(.[][]; .tag_name != $tag)'
           [[ "$(gh api "$repo/commits/tags/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" \
-            --notes-file "$RUNNER_TEMP/notes.md" "just-run-$VERSION.zip" just-run.min.mjs just-run.install.mjs SHA256SUMS.txt
+            --notes-file "$RUNNER_TEMP/notes.md" "${files[@]}" SHA256SUMS.txt

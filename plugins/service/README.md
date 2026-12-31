@@ -4,6 +4,7 @@
 
 - **在终端提交**：用 `global-jr batch` [连接服务、提交和查询批次](docs/requests/batches.md)。还没有服务时，可先试[本机计数示例](examples/count.md)。
 - **在 JR 请求里取得回执对象**：用随版客户端动作，先[离线预览](#先预览一次查询)，再[提交计数请求](docs/requests/actions.md#试跑计数请求)。
+- **跟踪其他进程的提交**：断线前用 [`global-jr batch events` 建立起点](docs/requests/batches.md#续读批次事件)，重连后补读仍保留的变化，按接管身份区分同号新单和已清理的原单。
 - **向已有服务上报观测值或事件**：用 [Events 动作](../events/README.md#向已有服务上报)。由管理员[授权上报](docs/operations/instances.md#为监测项目授权上报)并[核对触发批次](docs/operations/events.md#控制规则和批次)。
 - **从应用调用**：Node 用 [Runtime](../runtime/README.md#连接服务) 取业务结果；从源码按地址提交并读取整批回执用 [Remote](remote/README.md)。Python 和 Rust 可在[本机提交单个动作并互查结果](docs/clients/python-rust.md)。
 - **让多个项目共用服务**：由管理员[配置实例、开放动作和检查运行状态](#部署和维护服务)。
@@ -24,7 +25,6 @@ run:
 ## 按回执继续
 
 - **提交号**：`request` 提交，`query` 续查。按[各项状态](docs/requests/batches.md#根据回执继续)取结果或处理暂停、失败。提交中断时先查原号，不换号重投。
-- **关心其他进程的提交**：离线前用 [`batch events` 建立起点](docs/requests/batches.md#续读批次事件)，重连后续读，按接管身份区分同号新单和已清理的原单。
 - **执行号**：[跨批次选择执行](docs/requests/executions.md)，用 `queryExecutions` 查询、`controlExecutions` 控制。回包丢失时用 `queryControl` [按操作号续查](docs/requests/executions.md#程序入口)。
 - **输入或结果文件**：[授权本机附件、补传和取件](docs/requests/files.md)。按提交号核对目标批次，按摘要识别文件。
 

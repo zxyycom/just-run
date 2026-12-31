@@ -1,7 +1,8 @@
 # 按地址连接已有服务
 
 从 Node 源码按地址提交普通请求、读取整批回执，用 `@just-run/remote`。它不读取实例配置，也不启动服务。
-要查断线期间其他进程提交的批次，用 [Service 客户端续读批次事件](../docs/requests/batches.md#续读批次事件)。
+
+`openRemote` 返回的 `health.batchEvents` 表示服务能力。要[续读批次事件](../docs/requests/batches.md#续读批次事件)，用 `@just-run/service/client` 的 `openClient`。
 
 要在应用中用 `call` 取业务值或按实例名连接，用 [Runtime](../../runtime/README.md#连接服务)。从 JR 请求中提交或查询，用 [Service 客户端动作](../docs/requests/actions.md)。
 

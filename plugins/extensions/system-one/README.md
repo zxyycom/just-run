@@ -1,17 +1,26 @@
 # System One 决策请求
 
-用一份材料回答一道或多道题，按题目 ID 取回答案。需要 Node.js 24.18+。已有命令时先试一次离线检查：
+用一份材料回答一道或多道题，按题目 ID 取回答案。需要 Node.js 24.18+。先试离线检查：
 
 ```powershell
 system-one examples locate | system-one -
 ```
 
-预期返回 `mode: check`。下文用已链接的短命令 `system-one`，其他入口按制品替换：
+预期 `mode: check`。按入口替换命令名 `system-one`：
 
-- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。实际发送前先[选择默认通道](docs/settings.md#选择默认通道)。
-- **已全局接入的包**：用 `global-jr system-one`；需要短命令时另执行 `global-jr link system-one`。
-- **项目内复用**：用插件包[挂载命令树或组合动作](#在-jr-项目中复用)，按用法选择可选依赖。
-- **Node 离线检查**：直接[导入 inspect](#在-node-中离线检查)，不需要 JR 或 Settings。
+- **独立命令**：`node "/路径/system-one.mjs"`，保留资源布局。发送前[选择默认通道](docs/settings.md#选择默认通道)。
+- **全局包**：`global-jr system-one`；需要短命令再用 `global-jr link system-one`。
+- **项目包**：在项目根用 `global-jr exec --in . --from system-one -- system-one` 或[已挂载命令](#在-jr-项目中复用)，如 `jr review judge`。
+- **Node**：[导入 inspect](#在-node-中离线检查)，无需 JR 或 Settings。
+
+## 找到随版示例
+
+安装器版的 `jr` 在项目内只查项目。Bash 用 `JR_INVOKED_AS=global-jr node "/安装根/just-run.min.mjs"` 代替 `global-jr`。
+
+- 项目根：`global-jr show system-one --kind cli --from system-one --in .`。`--from` 填 `global-jr deps --in .` 的 `alias`。查全局都省略 `--in .`。
+- 独立命令：`global-jr show system-one --artifact "/路径/system-one.mjs"`。无 JR 时以随附 README 所在目录为根。
+
+`docs.entry` 指向 README。`--help=cli` 的 `examples/single.yaml`、`examples/match.yaml` 相对调用目录，请用 `resourceRoot` 拼出绝对路径。
 
 ## 选模型和协议
 

@@ -4,9 +4,12 @@
 
 ## 在空目录试读两份样本
 
-准备 Node.js 24.18+。新开 Bash 会话，进入项目和分发包之外的全新空目录。将 `so` 设为[插件 README](../README.md) 所在目录的绝对路径，例如 `/app/node_modules/@just-run/system-one`。
+准备 Node.js 24.18+。先按[交付方式定位示例](../README.md#找到随版示例)，记下 `resourceRoot`，即本版插件 README 和 `examples/` 所在目录的绝对路径。
+若只有应用随附的 JR，用 `node "/应用根/start.mjs" jr` 代替 `global-jr` 查询，工作目录固定在应用的项目根。
 
 [设置取值](settings.md#受信本机设置)可能执行动作。演练隔离用户主目录和 `JR_HOME`，只用固定路径。全程离线，不加 `--refresh`，不发送材料。
+
+新开 Bash 会话，进入项目和分发包之外的全新空目录。将 `so` 设为刚记下的路径：
 
 ```bash
 so='/absolute/path/to/readme-directory'
@@ -18,16 +21,24 @@ node -p "require('node:os').homedir()"
 
 确认输出是刚建的 `home` 再继续。Windows 上用 `USERPROFILE` 隔离用户主目录。切换 `JR_HOME` 后原短命令可能不可用，按制品选一种入口：
 
-**已装依赖的完整插件包**（保留 `@just-run/settings`）：用已有 JR 运行包内的 [offline 项目](../examples/offline/jr.yaml)。
+**完整插件包**（包根有 `jr.yaml`，已装依赖并保留 `@just-run/settings`）：用全局 JR 运行包内的 [offline 项目](../examples/offline/jr.yaml)。
+
+安装器版 JR 可用以下函数。若用应用随附的 JR，请填入 `node "/应用根/start.mjs" jr check` 返回的 `entry`，因为 `start.mjs jr` 会重设 `JR_HOME`：
+
+```bash
+global-jr() { JR_INVOKED_AS=global-jr node "/安装根/just-run.min.mjs" "$@"; }
+```
+
+有了 `global-jr` 后定义演练命令：
 
 ```bash
 system-one() { global-jr exec --in "$so/examples/offline" --from system-one -- system-one "$@"; }
 ```
 
-**独立命令**：保留资源布局，改用实际的命令文件路径：
+**独立命令**：保留资源布局，直接用独立命令文件的绝对路径（`show --artifact` 的 `location.entry`）：
 
 ```bash
-system-one() { node /absolute/path/to/system-one.mjs "$@"; }
+system-one() { node "/absolute/path/to/system-one.mjs" "$@"; }
 ```
 
 ### 记下未配置和旧版的结果

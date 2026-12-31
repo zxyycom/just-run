@@ -6,8 +6,8 @@
 
 基线 `c2afe2f` 的[发行请求](../../requests/release.yaml)只把 Settings 列入同版组件，同时检查 Object Store 等插件对 Settings 的精确依赖。
 
-[发行脚本](../../scripts/release.ts)在暂存目录生成 ZIP、独立入口和离线包，验收前后核对摘要，成功才移交新目录。
-[工作流](../../.github/workflows/release.yml)固定检查四项（含清单），Windows 和发布作业按制品 ID 下载；发布命令另列附件。
+当时[发行脚本](../../scripts/release.ts)在暂存目录生成 ZIP、独立入口和离线包，验收前后核对摘要，成功才移交新目录。
+[工作流](../../.github/workflows/release.yml)只检查这三件和清单，Windows 和发布作业按制品 ID 下载；发布命令另列附件。
 
 三个插件都在[开发清单](../../scripts/dev-plugins.json)里。这能让作者按锁准备依赖，不能证明消费方可取得同一份包：
 
@@ -45,9 +45,18 @@ JR 版本标识发行批次，不代替后两包[各自的版本](../../docs/rec
 
 - **Settings**：直接从本批 JR 构建目录的 `packages/settings` 制包，不再编译。保留根、`/explicit`、`/layers`、`/schema` 四个导出及类型。
   内部链接不外泄，`ajv`、`yaml` 外置，由消费锁恢复。
-- **Object Store Access**：复用[全参数实现](../../plugins/extensions/object-store/access.ts)，导出根 ESM 和类型。不带完整插件、`defaults` 或 Settings 依赖。
-  按[索引定位规则](../../plugins/extensions/object-store/confirm.ts)在实现同级放 `index/`，含 `schema.sql`、`hit.sql`、`remember.sql`、`prune.sql`。
+- **Object Store Access**：首版只交付[全参数入口](../../plugins/extensions/object-store/access.ts)。采用独立包名，避免与同版完整插件混淆，也不要求安装 `defaults` 所需的 Settings。
 - **Metrics**：沿用[独立库制包](../../scripts/pack-library.ts)和根入口声明，运行使用 Node 内置 SQLite。
+
+#### Access 的声明与资源
+
+[通用 TS 库构建](../../plugins/build/docs/resources.md#模块与资源定位)可能移动入口，拒绝用 `import.meta.url` 定位资源。
+[对象索引](../../plugins/extensions/object-store/confirm.ts)依赖这个相对位置，因此由插件的 [buildAccessPackage](../../plugins/extensions/object-store/build.ts) 从同一份 `access.ts` 准备运行文件和声明，再由发行脚本制包。
+
+- 沿用 Bun 客户端构建，包根入口指向 `access.mjs`。同级 `index/` 保留 `schema.sql`、`hit.sql`、`remember.sql`、`prune.sql`。
+- 把 `aws4fetch`、`magic-bytes.js` 和来自 `options.json` 的配置编入 ESM，按实际构建输入附上第三方许可原文。访问包无外置运行依赖。
+- 用 TypeScript 7 按严格 NodeNext 只生成声明树，入口为 `types/access.d.ts`。
+  用 `--stripInternal` 排除 [SDK 的内部类型补充](../../plugins/extensions/object-store/r2.ts)，消费方无需安装 SDK 或补写声明。
 
 #### 从来源到项目锁
 
@@ -64,8 +73,9 @@ JR 版本标识发行批次，不代替后两包[各自的版本](../../docs/rec
 - [发行脚本](../../scripts/release.ts)显式选包，不从开发清单推导。复用已有版本、构建和[摘要动作](../../plugins/build/release.ts)。
   核对实际归档的导出、依赖、声明和资源；摘要清单按文件名排序。验收后复查七文件集合、清单及验收前摘要，失败不交出目录。
 - 本地与工作流共用[候选验收](../../tests/distribution/release-assets.integration.ts)入口，保留原三件、升级失败恢复和随版 Settings 检查。传入本批原包，避免测试另建一份好包掩盖坏件。
-- Linux 构建按三包实际版本核对七个非空普通文件及六行摘要，拒绝漏项、重复、多余或替换。Windows 和发布作业先验原清单摘要、确切集合和每件内容；只校验清单内文件不足以拦住多余件。
-- Windows 保留单包试装，区分摘要核验与模块实测。仅正式标签的发布作业有写权限，复核两端制品 ID、标签和提交后才能上传点名的七个文件，不重建、不换件。
+- 发行脚本交出首次生成的清单摘要 `sumsHash`。Linux 在[消费专项](../../tests/distribution/public-modules.integration.ts)前后按此摘要、实际包版本和六行清单核对原件。
+  Windows 和发布作业按单个制品 ID 下载，同样核对清单和七个非空普通文件的确切集合及内容，防止多余件或连清单换件。
+- Windows 试装离线包并验证 [JR 换源](../../tests/distribution/source-switch.integration.ts)，不代替三包的升级回退。仅新建版本标签触发的发布作业有写权限，复核两端制品 ID、标签和提交后才能上传点名的七个文件，不重建、不换件。
 
 #### 独立项目与使用说明
 
@@ -88,6 +98,24 @@ JR 版本标识发行批次，不代替后两包[各自的版本](../../docs/rec
 
 ## Open Questions
 
-如何在保持 Access 资源布局的前提下生成完整声明？暂复用现有 ESM 构建，从同一份 TS 源码生成声明树。以实际归档核对 `aws4fetch`、`magic-bytes.js` 以及配置数据是否内联，外置项须可按声明恢复。
+无。
 
-[通用库构建](../../plugins/build/docs/resources.md#模块与资源定位)会限制 `import.meta.url`；不得为通过构建而丢失 SQL 相对定位，或让消费方补写声明。
+## Implementation Observations
+
+截至 `8c14026` 的阶段交接仅覆盖[准备](tasks.md#readiness)和[实施](tasks.md#implementation)至 1.4。Metrics 随包说明已有并行改动，最终快照须重建候选并重新核对摘要。
+
+**Linux x64 实测**（Node 24.18.0、Bun 1.4.4、pnpm 11.9.0、TypeScript 7.0.2）：
+
+- Access 通过严格类型检查，拒绝九组错误调用。搬移后执行四份 SQL，模拟确认后能读链接，移除 `hit.sql` 则拒绝出链。
+  原完整插件、[CLI](../../tests/integrations/object-store-cli.integration.ts) 和两个[单选模块](../../tests/integrations/extension-modules.integration.ts)复验通过。
+- `bun run release --check-version`、`bun run release ./candidate` 和七件校验通过。
+  Settings 0.3.0 四个入口及声明与随版包一致，Access 0.8.0、Metrics 0.1.0 均与各自清单一致。
+- 三包单装、联合编译和搬移通过。换目录冻结恢复用了预热缓存和受控回环源，不能证明冷恢复。
+- 离线安装后，同版同内容的 JR 全局换源和切回通过；三包的[升级和回退](tasks.md#verification)仍需用不同版本验证。
+- `bun run gate --scope distribution --scope integrations` 指定两域 147 项通过。该次包含并行文档和随版脚本改动，不是全量门禁。
+
+**工作流静态审查**：核对了手动预演只读、发布条件、制品 ID 和点名上传。
+
+**Linux 模拟**：合成候选的缺件、多件、错版及连清单换件等 35 组反例均被拒绝。模拟 Windows 步骤时，错版或入口不同不会交出 ID。
+
+**待云端实测**：工作流识别、实际制品传递、空缓存从公开源恢复依赖和 Windows 试装换源，按[最终提交后的交接](tasks.md#最终提交后的交接)另验。

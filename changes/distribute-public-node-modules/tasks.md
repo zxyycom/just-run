@@ -1,20 +1,21 @@
 # Tasks
 
 先核对[三包契约](design.md#封包与依赖)，再组装候选并验证独立消费。清单只验收本仓交付；每项勾选前完成相应验证、说明及[知识交接](../../docs/records/README.md#交付前反查)。
+已交接的实施证据和未覆盖范围见[阶段记录](design.md#implementation-observations)。
 
 ## Readiness
 
-- [ ] 0.1 对照[发行选择](../../requests/release.yaml)和[七文件契约](design.md#七文件候选)，核对三包身份、精确版本来源和既有验收点。
+- [x] 0.1 对照[发行选择](../../requests/release.yaml)和[七文件契约](design.md#七文件候选)，核对三包身份、精确版本来源和既有验收点。
   Settings 跟 JR，Access 取 Object Store 版本，Metrics 自行定版；用不同版本检出误套 JR 版本的问题。
-- [ ] 0.2 追踪 [Access](../../plugins/extensions/object-store/access.ts) 的运行和声明依赖。验证[声明生成方案](design.md#open-questions)能保持 SQL 相对路径；确认不需要完整插件、`defaults` 或 Settings。
+- [x] 0.2 追踪 [Access](../../plugins/extensions/object-store/access.ts) 的运行和声明依赖。验证[声明与资源布局](design.md#access-的声明与资源)能保持 SQL 相对路径；确认不需要完整插件、`defaults` 或 Settings。
 
 ## Implementation
 
-- [ ] 1.1 从本批 JR 构建的 `packages/settings` 制包，验证四个导出和声明，`ajv`、`yaml` 外置。Metrics 沿用[独立库制包](../../scripts/pack-library.ts)，核对根入口和类型。
-- [ ] 1.2 为 `@just-run/object-store-access` 交付根 ESM、完整声明树及同级 `index/*.sql`。单装验证，无 Settings 或其他仓内链接；复查原完整插件和[单选模块](../../docs/testing/integrations.md#单独交付-node-入口)未退化。
-- [ ] 1.3 将三包接入[候选组装](../../scripts/release.ts)和[附件验收](../../tests/distribution/release-assets.integration.ts)。
+- [x] 1.1 从本批 JR 构建的 `packages/settings` 制包，验证四个导出和声明，`ajv`、`yaml` 外置。Metrics 沿用[独立库制包](../../scripts/pack-library.ts)，核对根入口和类型。
+- [x] 1.2 为 `@just-run/object-store-access` 交付根 ESM、完整声明树及同级 `index/*.sql`。单装验证，无 Settings 或其他仓内链接；复查原完整插件和[单选模块](../../docs/testing/integrations.md#单独交付-node-入口)未退化。
+- [x] 1.3 将三包接入[候选组装](../../scripts/release.ts)和[附件验收](../../tests/distribution/release-assets.integration.ts)。
   七个文件、六条有序摘要；验收前后核对原件，失败不移交残缺目录。
-- [ ] 1.4 同步 [Release JR](../../.github/workflows/release.yml) 的 Linux 检查、制品交接、Windows 核验和发布附件列表。
+- [x] 1.4 同步 [Release JR](../../.github/workflows/release.yml) 的 Linux 检查、制品交接、Windows 核验和发布附件列表。
   按实际包版本核对精确集合、制品 ID 和清单摘要，保留手动预演只读、标签发布条件和失败不重建约束。
 - [ ] 1.5 提供独立 TS 示例和可复跑的候选消费检查。输入是本批已生成的包和消费声明，覆盖首次选版、换机冻结恢复、编译、离线搬移、换版和回退。加入有区分力的坏件对照。
 - [ ] 1.6 从 README、插件索引和三包说明链接到消费步骤；维护[构建](../../docs/development/build.md)、[发行](../../docs/development/releasing.md)和专项复跑入口。

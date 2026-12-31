@@ -1,0 +1,49 @@
+{
+  "title": "System One 单次发送尝试",
+  "type": "object", "additionalProperties": false,
+  "required": [
+    "startedAt", "model", "format", "provider", "via", "outcome", "stage", "timing", "elapsedMs",
+    "questionTypes", "mediaTypes", "questionCount", "upstreamQuestions", "candidates"
+  ],
+  "properties": {
+    "attemptId": {
+      "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "调用方提供的本地尝试号，与 details 无关。重号仍按不同尝试处理。"
+    },
+    "startedAt": {"type": "string"},
+    "model": {"type": "string"},
+    "format": {"enum": ["vercel", "openrouter"]},
+    "provider": {"type": "string"},
+    "via": {"type": "string"},
+    "outcome": {"enum": ["ok", "refusal", "failed", "cancelled"]},
+    "stage": {"enum": ["transport", "decode", "done"]},
+    "questionTypes": {"type": "array", "items": {"type": "string"}},
+    "mediaTypes": {"type": "array", "items": {"type": "string"}},
+    "questionCount": {"type": "integer", "minimum": 1},
+    "upstreamQuestions": {"type": "integer", "minimum": 1},
+    "candidates": {"$ref": "#/definitions/count"},
+    "requestBytes": {"$ref": "#/definitions/count"},
+    "responseBytes": {"$ref": "#/definitions/count"},
+    "elapsedMs": {"type": "number", "minimum": 0},
+    "timing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["prepareMs", "encodeMs", "transportMs", "decodeMs"],
+      "properties": {
+        "prepareMs": {"type": "number", "minimum": 0},
+        "encodeMs": {"type": "number", "minimum": 0},
+        "transportMs": {"type": "number", "minimum": 0},
+        "decodeMs": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "usage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["inputTokens", "outputTokens", "costUsd"],
+      "properties": {
+        "inputTokens": {"type": ["integer", "null"], "minimum": 0},
+        "outputTokens": {"type": ["integer", "null"], "minimum": 0},
+        "costUsd": {"type": ["number", "null"], "minimum": 0}
+      }
+    }
+  },
+  "definitions": {"count": {"type": "integer", "minimum": 0}}
+}

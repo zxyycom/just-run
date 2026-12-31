@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS system_one_requests (
   decode_ms REAL CHECK (decode_ms >= 0),
   elapsed_ms REAL NOT NULL CHECK (elapsed_ms >= 0),
   attempt_id TEXT,
+  text_bytes INTEGER,
+  attachment_bytes INTEGER,
   CHECK ((stage = 'done') = (outcome IN ('ok', 'refusal'))),
   CHECK ((stage = 'transport') = (decode_ms IS NULL))
 ) STRICT;

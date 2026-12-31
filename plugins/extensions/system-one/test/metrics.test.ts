@@ -144,11 +144,13 @@ test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区
   assert.notEqual(attempts[0].request_id, attemptId);
   assert.partialDeepStrictEqual({ ...attempts[0] }, {
     attempt_id: attemptId, outcome: "ok", stage: "done", provider: "vercel", via: "$send", question_types: '["boolean"]',
-    question_count: 1, upstream_questions: 1,
+    question_count: 1, upstream_questions: 1, text_bytes: 33, attachment_bytes: 0,
     input_tokens: 13, output_tokens: 0, cost_usd: 0, request_bytes: result.requestBytes,
     response_bytes: result.responseBytes, other_value: "unchanged",
   });
-  assert.partialDeepStrictEqual({ ...attempts[1] }, { attempt_id: null, outcome: "refusal", cost_usd: null, request_bytes: null });
+  assert.partialDeepStrictEqual({ ...attempts[1] }, {
+    attempt_id: null, outcome: "refusal", cost_usd: null, request_bytes: null, text_bytes: null, attachment_bytes: null,
+  });
   assert.equal((await requests()).length, 1);
   assert.equal(readFileSync(database).includes("sensitive-"), false);
 });
@@ -184,6 +186,9 @@ test("JR 显式观察替代本机写库；预检和停记均不触发，统计�
   assert.partialDeepStrictEqual(row.result, { usage: { inputTokens: 7 } });
   await assert.rejects(call("fail", failed), /channel-failed/);
   assert.equal(attempts.length, 2);
+  for (const event of attempts) {
+    assert.ok(object(event) && !Object.hasOwn(event, "textBytes") && !Object.hasOwn(event, "attachmentBytes"));
+  }
   assert.partialDeepStrictEqual(attempts[0], {
     attemptId: ok, via: "$send", stage: "done", outcome: "ok", usage: { inputTokens: 7 },
   });
@@ -209,8 +214,10 @@ test("区分通道与解码失败；统计库不能写时不改变模型结果�
   send.mock.mockImplementationOnce(() => ({ answers: {}, usage: { inputTokens: 8 } }), 1);
   registry.set("send", { version: "local", plugin: { default: send } });
   const runtime = createRuntime(registry);
+  const input = ["件", { file: "sensitive-paper.pdf" }];
+  await writeFile(join(dir, "sensitive-paper.pdf"), "%PDF-1.7");
   const run = (id: string, attemptId: string) => runtime.run(expand({
-    run: { "$system-one": { ...examples.boolean, details: true, attemptId, via: { $send: {} } } },
+    run: { "$system-one": { ...examples.boolean, input, details: true, attemptId, via: { $send: {} } } },
   }, registry), id);
   const transport = randomUUID(), decode = randomUUID(), success = randomUUID();
   await assert.rejects(run("failed", transport), /sensitive-error/);
@@ -219,6 +226,7 @@ test("区分通道与解码失败；统计库不能写时不改变模型结果�
   assert.deepEqual(attempts.map(row => [row.attempt_id, row.stage, row.outcome, row.input_tokens]), [
     [transport, "transport", "failed", null], [decode, "decode", "failed", 8],
   ]);
+  for (const row of attempts) assert.partialDeepStrictEqual({ ...row }, { text_bytes: 24, attachment_bytes: 8 });
   assert.equal(attempts[0].response_bytes, null);
   assert.equal(typeof attempts[1].response_bytes, "number");
   assert.equal(readFileSync(database).includes("sensitive-"), false);
@@ -258,7 +266,7 @@ test("等待统计回调完成，但不让回调改写调用结果", async t => 
 
 test("发送前取消不记录；发送失败时保留通道错误并记录取消", async t => {
   const attemptId = randomUUID();
-  const request = { ...examples.boolean, attemptId };
+  const request = { ...examples.boolean, attemptId, details: true, input: "件" };
   const sendError = new Error("synthetic-send-cancel");
   const controller = new AbortController();
   const send = t.mock.fn(async () => {
@@ -273,7 +281,7 @@ test("发送前取消不记录；发送失败时保留通道错误并记录取�
   assert.equal(send.mock.callCount(), 1);
   assert.equal(observe.mock.callCount(), 1);
   assert.partialDeepStrictEqual(observe.mock.calls[0].arguments[0], {
-    attemptId, stage: "transport", outcome: "cancelled", timing: { decodeMs: null },
+    attemptId, stage: "transport", outcome: "cancelled", timing: { decodeMs: null }, textBytes: 24, attachmentBytes: 0,
   });
 });
 

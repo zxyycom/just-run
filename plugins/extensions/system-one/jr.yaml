@@ -80,7 +80,7 @@ exports:
           examples: [{file: examples/single.yaml}, {file: '-'}]
         check-media <file>:
           call: ./commands.ts#checkMediaFile
-          description: 读取并校验附件，统计附件和编码后正文大小，不发送
+          description: 读取并校验附件，返回原始附件和编码后正文字节数，details 为 true 时另列展开文本字节数，不发送
           docs: ./README.md#检查附件与固定版本
           examples: [{file: '-'}]
         run <file>:
@@ -151,7 +151,7 @@ exports:
       $merge:
         - $/defs/request
         - module: ./media-actions.ts#checkMedia
-          description: 检查题目，读取并校验附件，返回附件和正文大小，不发送
+          description: 检查题目，读取并校验附件，返回原始附件和编码后正文字节数，details 为 true 时另列展开文本字节数，不发送
           docs: ./README.md#检查附件与固定版本
     system-one:
       $merge:

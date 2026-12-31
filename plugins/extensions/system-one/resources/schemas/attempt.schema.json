@@ -22,6 +22,8 @@
     "questionCount": {"type": "integer", "minimum": 1},
     "upstreamQuestions": {"type": "integer", "minimum": 1},
     "candidates": {"$ref": "#/definitions/count"},
+    "textBytes": {"$ref": "#/definitions/count", "description": "详细模式下，展开后的材料文字、题面、判断和选项说明、评分等级的 UTF-8 字节数。重复文字逐次计入。"},
+    "attachmentBytes": {"$ref": "#/definitions/count", "description": "详细模式下，本次编码读取的原始附件总字节数。无附件为 0。"},
     "requestBytes": {"$ref": "#/definitions/count"},
     "responseBytes": {"$ref": "#/definitions/count"},
     "elapsedMs": {"type": "number", "minimum": 0},

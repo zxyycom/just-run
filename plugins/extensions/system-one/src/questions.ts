@@ -166,6 +166,11 @@ function textIndex(request: Task, media: string[]) {
 }
 
 type Answers = Record<string, unknown>;
+type WireQuestion = {
+  type: string;
+  instructions: string;
+  criteria?: string[] | Record<string, string | number>;
+};
 type QuestionStep = {
   method: "native" | "choice" | "boolean";
   upstreamQuestions: number;
@@ -174,7 +179,7 @@ type QuestionStep = {
   threshold?: number;
 };
 type Compilation = {
-  wire: Map<string, object>;
+  wire: Map<string, WireQuestion>;
   steps?: Map<string, QuestionStep>;
   predicate: Predicate;
   family: Family | undefined;
@@ -187,7 +192,7 @@ type Compilation = {
 };
 
 function single<T>(
-  plan: Compilation, id: string, question: object, decode: (raw: unknown) => T,
+  plan: Compilation, id: string, question: WireQuestion, decode: (raw: unknown) => T,
   step: QuestionStep = { method: "native", upstreamQuestions: 1 },
 ) {
   plan.wire.set(id, question);

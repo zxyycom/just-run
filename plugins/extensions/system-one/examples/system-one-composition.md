@@ -27,6 +27,8 @@ ignoredOptionalDependencies:
 
 执行 `global-jr add ./system-one.tgz --in .`，JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
 
+不挂载命令时，也可用 `global-jr exec --in . --from system-one -- system-one models`。
+
 ### 用动作或命令检查同一题目
 
 将下面的 JR 请求保存为 `check.yaml`，运行 `global-jr run check.yaml`。首项 `result` 应有 `mode: check`、`questions: [arrived]`，不含 `via`：
@@ -49,32 +51,81 @@ run:
 
 ## 换用自己的发送和统计动作
 
-把 [transport.mjs](offline/transport.mjs) 和 [request.yaml](offline/request.yaml) 复制到消费项目根目录。
-在 `jr.yaml` 的 `plugins` 中加入 `offline: ./transport.mjs`，保留已有的 `system-one` 绑定。
+项目自己绑定发送动作，无需配置单次命令的默认通道。先隔离 JR 设置，选择试跑目录：
+
+- **消费项目**：把 [transport.mjs](offline/transport.mjs) 和 [request.yaml](offline/request.yaml) 复制到根目录。
+  在 `jr.yaml` 的 `plugins` 中加入 `offline: ./transport.mjs`，保留已有的 `system-one` 绑定。独立命令未附插件根清单，须另备已绑定插件的项目。
+- **完整包或已准备依赖的源码**：也可直接进入 [offline](offline/jr.yaml)，其清单用 `../../jr.yaml` 引用插件。修改示例时用自己的消费项目副本。
 
 先设 `SYSTEM_ONE_METRICS_DISABLED=1`，再运行 `global-jr run request.yaml`。
 `via: {$offline: {}}` 使用固定回答，预期首项 `result` 中的 `answers.arrived` 为 `{type: boolean, probability: 1}`。
 
 ### 用事先保存的号码查回尝试
 
-在 `plugins` 中加入 `observe: ./observe.mjs`，在 `request.yaml` 的 `via` 旁加 `onAttempt: {$observe: {}}`。
-将以下内容保存为 `observe.mjs`，从[统计事件](../resources/schemas/attempt.schema.json)中只保存尝试号、通道和状态：
+在消费项目的 `plugins` 中加入 `observe: ./observe.mjs`，在 `request.yaml` 的 `via` 旁加 `onAttempt: {$observe: {}}`。
+将以下内容保存为 `observe.mjs`，从[统计事件](../resources/schemas/attempt.schema.json)中选取核对字段：
 
 ```js
 import { appendFile } from "node:fs/promises";
 
-export default async function observe({ attemptId, via, outcome }) {
+export default async function observe({ attemptId, via, stage, outcome, textBytes, attachmentBytes, requestBytes }) {
   const file = new URL("./attempts.jsonl", import.meta.url);
-  await appendFile(file, JSON.stringify({ attemptId, via, outcome }) + "\n");
+  const row = { attemptId, via, stage, outcome, textBytes, attachmentBytes, requestBytes };
+  await appendFile(file, JSON.stringify(row) + "\n");
   return null;
 }
 ```
 
 1. 保持[停记](../README.md#可选统计)，运行 `global-jr run request.yaml`。答案不变，`attempts.jsonl` 没有新增记录。
-2. 清除 `SYSTEM_ONE_METRICS_DISABLED`，确认没有其他停记设置。运行 `node -p "crypto.randomUUID()"`，把结果记在本地。
-   在 `via` 同级加上 `attemptId` 和 `details: true`，将刚才的号码填入 `attemptId`，保存文件。
-3. 再运行 `global-jr run request.yaml`，核对首项 `result.attemptId`。即使不看回执，也能用事前保存的号码在 `attempts.jsonl` 找到一行，`via` 为 `$offline`，`outcome` 为 `ok`。
+2. 清除 `SYSTEM_ONE_METRICS_DISABLED`，确认没有其他停记设置。运行 `node -p "crypto.randomUUID()"`，先在本地保存号码。
+   在 `via` 同级加上 `details: true` 和 `attemptId`，将刚才的号码填入 `attemptId`。
+3. 运行 `global-jr run request.yaml`，核对 `result.attemptId`。用事前号码在 `attempts.jsonl` 找到一行：
+   通道 `$offline`，阶段 `done`，结果 `ok`，文字 18 + 21 = 39 字节，附件 0 字节。
 4. 仅在这个固定回答示例中，故意原样重跑一次。相同号码会命中两行，不能唯一归属。实际每次发送都应换新号。查不到记录也不能据此补发，见[按尝试号核对统计](../README.md#按尝试号核对统计)。
+
+遇到 `outcome: failed` 时，查看 `stage` 区分通道调用（`transport`）和解码（`decode`）失败。
+
+### 在本地按题单分组
+
+继续用 `$offline` 和 `$observe`，固定回答只验证请求和统计。准备两张文件大小不同的合成 JPEG，命名为 `a.jpg`、`c.jpg`，将 `SYSTEM_ONE_MEDIA_ROOT` 指向所在目录的绝对路径。
+
+保留 `via`、`onAttempt` 和 `details: true`。把 `request.yaml` 中 `$system-one` 下的协议、型号、输入和题目换成：
+
+```yaml
+format: openrouter
+model: typesafe/jev-1.16
+input: [查看标记。, {file: a.jpg}]
+questions:
+  arrived: {boolean: 包裹已送达吗？}
+```
+
+每行都从这份输入开始。**每次先生成新号**，在调用方本地表保存「号码 → 组」，只把新号填入 `attemptId`。组名不写进请求。
+
+| 尝试 | 修改 | 本地组 | `textBytes` | `attachmentBytes` |
+| --- | --- | --- | --- | --- |
+| A | 原样 | 送达 | 36 | a.jpg 原始长度 |
+| B | 题面换成“包裹已退回吗？” | 退回 | 36 | a.jpg 原始长度 |
+| C | 只把图片换成 c.jpg | 送达 | 36 | c.jpg 原始长度 |
+| D | 题面换成“包裹已送达了吗？” | 加字 | 39 | a.jpg 原始长度 |
+
+每行先把动作名临时换成 `$system-one.check-media`，运行 `global-jr run request.yaml`，对照[输入量](../README.md#比较输入量)。预检不追加统计。
+再还原为 `$system-one` 运行，按号码查 `attempts.jsonl` 和本地表。A、B 等长仍属不同组；A、C 同组但用不同号码。
+
+### 预检拆题后的重复文字
+
+沿用 A 的材料和型号，动作改用 `$system-one.check-media`，把 `questions` 换成：
+
+```yaml
+questions:
+  marks:
+    choice: 包裹有何标记？
+    options: {delivered: 送达, returned: 退回}
+    limit: 2
+    fallback: boolean
+```
+
+运行 `global-jr run request.yaml`，应见 `upstreamQuestions: 2`、`textBytes: 307`。材料 15 字节只计一次；本例两项各含题面 21、选项 6、合成指令与分隔符 119 字节。
+此处只预检，`$offline` 的固定回答仅适配前面的 `arrived` 判断题。
 
 ## 预览 Magpie 批次
 

@@ -123,6 +123,8 @@ const checked: unknown = JSON.parse(node(project, "--input-type=module", "--eval
 `, sample));
 assert.partialDeepStrictEqual(checked, { mode: "check", questions: ["arrived"] });
 assert.deepEqual(checked, JSON.parse(node(project, cliInProject, "review", "judge", sample)));
+const measured: unknown = JSON.parse(node(project, cliInProject, "review", "judge", "check-media", sample));
+assert.partialDeepStrictEqual(measured, { mode: "check", textBytes: 39, attachmentBytes: 0 });
 
 // 动态选择默认回调。安装后才准备全局项目，确保运行时不会借用作者目录。
 const settings = join(home, ".config/jr/settings");

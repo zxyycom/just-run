@@ -15,6 +15,23 @@ export function prepare(request: unknown) {
 
 export type Plan = ReturnType<typeof prepare>;
 
+// 两种协议都原样取展开后的文字；原生提取的单段输入也只算一次。
+export function textBytes({ parts, questions, values }: Plan) {
+  let total = 0;
+  for (const part of parts) {
+    if (typeof part === "string") total += Buffer.byteLength(part);
+  }
+  for (const { instructions, criteria } of Object.values(questions)) {
+    total += Buffer.byteLength(instructions);
+    // 提取、估计和预测的 criteria 是单位、步长等参数，不是候选说明。
+    if (values || !criteria) continue;
+    for (const option of Array.isArray(criteria) ? criteria : Object.values(criteria)) {
+      if (typeof option === "string") total += Buffer.byteLength(option);
+    }
+  }
+  return total;
+}
+
 export function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value));
 }

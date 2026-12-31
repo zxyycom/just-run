@@ -1,6 +1,6 @@
 import { systemOneSettings, type SystemOneSettings } from "../settings.ts";
 import { checkActive, encodeInput } from "./media.ts";
-import { identity, jsonBytes, prepare, summary, type Plan } from "./plan.ts";
+import { identity, jsonBytes, prepare, summary, textBytes, type Plan } from "./plan.ts";
 import { readReply } from "./protocols.ts";
 import { kindOf } from "./request.ts";
 
@@ -25,13 +25,17 @@ async function encode(plan: Plan, settings: SystemOneSettings, signal?: AbortSig
   return { wire, attachmentBytes };
 }
 
+function inputBytes(plan: Plan, { wire, attachmentBytes }: Awaited<ReturnType<typeof encode>>) {
+  return { attachmentBytes, requestBytes: jsonBytes(wire.body), ...(plan.input.details && { textBytes: textBytes(plan) }) };
+}
+
 // 和发送共用编码路径，但此入口没有发送回调。
 export async function inspectMedia(request: unknown, signal?: AbortSignal) {
   checkActive(signal);
   const plan = prepare(request);
-  const { wire, attachmentBytes } = await encode(plan, systemOneSettings(), signal);
+  const payload = await encode(plan, systemOneSettings(), signal);
   checkActive(signal);
-  return { ...summary(plan), attachmentBytes, requestBytes: jsonBytes(wire.body) };
+  return { ...summary(plan), ...inputBytes(plan, payload) };
 }
 
 // 持久化边界只接收统计字段，题目、材料、账户和通道原始响应留在动作内。
@@ -57,6 +61,8 @@ export type Attempt = ReturnType<typeof dimensions> & {
   usage?: ReturnType<typeof readReply>["usage"];
   timing: Timing;
   elapsedMs: number;
+  textBytes?: number;
+  attachmentBytes?: number;
   requestBytes?: number;
   responseBytes?: number;
 };
@@ -95,8 +101,8 @@ export default async function decide(
   const correlation = attemptId && { attemptId };
   const channel = typeof transport === "function" ? explicitChannel(plan.via, transport) : transport;
   const prepared = performance.now();
-  const { wire } = await encode(plan, settings, signal);
-  const requestBytes = plan.input.details ? jsonBytes(wire.body) : undefined;
+  const payload = await encode(plan, settings, signal);
+  const sizes = plan.input.details ? inputBytes(plan, payload) : undefined;
   checkActive(signal);
   const encoded = performance.now();
   // 默认通道的设置请求也可能执行动作，须等业务与附件检查全部通过。
@@ -115,7 +121,7 @@ export default async function decide(
   };
   let receivedAt: number | undefined;
   try {
-    const raw = await send(wire);
+    const raw = await send(payload.wire);
     checkActive(signal);
     receivedAt = performance.now();
     stage = "decode";
@@ -134,7 +140,7 @@ export default async function decide(
       ...reply,
       answers,
       elapsedMs: Math.round(end - start),
-      ...(plan.input.details && { ...correlation, timing, requestBytes, responseBytes }),
+      ...(sizes && { ...correlation, timing, requestBytes: sizes.requestBytes, responseBytes }),
     };
   } finally {
     if (stage !== "done") {
@@ -148,7 +154,7 @@ export default async function decide(
       await reportAttempt(observe, () => ({
         ...dimensions(plan), ...correlation, via, startedAt, stage, outcome, timing: { ...timing },
         ...(usage && { usage: { ...usage } }),
-        ...(requestBytes !== undefined && { requestBytes }),
+        ...sizes,
         ...(responseBytes !== undefined && { responseBytes }),
         elapsedMs: timing.prepareMs + timing.encodeMs + timing.transportMs + (timing.decodeMs ?? 0),
       }));

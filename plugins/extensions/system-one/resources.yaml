@@ -8,6 +8,9 @@ examples/match.yaml: ./examples/match.yaml
 examples/compare-models.yaml: ./examples/compare-models.yaml
 examples/text-batch.yaml: ./examples/text-batch.yaml
 examples/media.yaml: ./examples/media.yaml
+examples/system-one-composition.md: ./examples/system-one-composition.md
+examples/runtime.mjs: ./examples/runtime.mjs
+examples/review/delivery.yaml: ./examples/review/delivery.yaml
 examples/offline/jr.yaml: ./examples/offline/jr.yaml
 examples/offline/transport.mjs: ./examples/offline/transport.mjs
 examples/offline/request.yaml: ./examples/offline/request.yaml

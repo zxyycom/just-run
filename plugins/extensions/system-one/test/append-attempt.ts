@@ -9,7 +9,7 @@ import { examples } from "../src/discovery.ts";
 const port = parentPort;
 if (!port) throw new Error("此写入端只在隔离测试的工作线程中使用");
 const settings = systemOneSettings();
-await decide({ ...examples.boolean, attemptId: workerData }, async () => {
+await decide({ ...examples.boolean, attemptId: workerData, details: true }, async () => {
   port.postMessage("ready");
   await once(port, "message");
   return { answers: { arrived: { type: "boolean", probability: 1 } } };

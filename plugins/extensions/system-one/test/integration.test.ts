@@ -12,7 +12,7 @@ import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import { inspect } from "@just-run/system-one/inspect";
-import decide from "../src/action.ts";
+import decide, { inspectMedia } from "../src/action.ts";
 import { examples, singleExample } from "../src/discovery.ts";
 import { commands } from "./cli.ts";
 import { runFile } from "../commands.ts";
@@ -86,6 +86,7 @@ test("预检后同名同长度换件：CLI 和 JR 在转发整份请求前按摘
   await writeFile(source, original);
   const checked = await query("check-media", file);
   assert.equal(checked.attachmentBytes, 16);
+  assert.ok(!Object.hasOwn(checked, "textBytes"));
   assert.ok(!JSON.stringify(checked).includes(sha256));
   const { registry } = await loadActions(consumer);
   const tasks = expand({ run: { "$system-one": { ...request, via } } }, registry);
@@ -122,7 +123,7 @@ test("附件检查与执行共用编码；仅显式发送，统计按 UTF-8 JSON
   await writeFile(pdf, "%PDF-1.7");
   const check = await query("check-media", file);
   assert.partialDeepStrictEqual(check, {
-    attachmentBytes: 8, questionPlan: { arrived: { method: "native", upstreamQuestions: 1 } },
+    textBytes: 27, attachmentBytes: 8, questionPlan: { arrived: { method: "native", upstreamQuestions: 1 } },
   });
   const { registry } = await loadActions(consumer);
   const task = expand({ run: { "$system-one.check-media": { ...request, via } } }, registry);
@@ -151,10 +152,13 @@ test("多段定位将 none 的排除条件传给每个候选，展开计划与�
   assert.deepEqual(questionPlan?.sign, {
     method: "boolean", limit: 2, threshold: 0.7, upstreamQuestions: 2, candidates: 3,
   });
+  const checked = await inspectMedia(request);
   const reply = await decide(request, async ({ body }) => {
     const shape = v.record(v.string(), v.object({ type: v.literal("boolean"), instructions: v.string() }));
     const entries = Object.entries(v.parse(shape, body.questions));
     assert.equal(entries.length, questionPlan.sign.upstreamQuestions);
+    // 纯视频无材料文字。逐项核对通道收到的完整指令，不另加原题或 none。
+    assert.equal(checked.textBytes, entries.reduce((sum, [, item]) => sum + Buffer.byteLength(item.instructions), 0));
     return { answers: Object.fromEntries(entries.map(([id, question]) => {
       assert.ok(question.instructions.includes(none));
       return [id, { type: "boolean", probability: 0.6 }];

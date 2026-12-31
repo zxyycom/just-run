@@ -38,12 +38,17 @@ export function observer(settings: SystemOneSettings, custom?: Observer): Observ
       sql ??= statements();
       // 先取写锁再查列，避免两个首次写入者同时补列。失败时短连接关闭，整笔回滚。
       db.exec("BEGIN IMMEDIATE");
-      const columns = db.prepare("PRAGMA table_info(system_one_requests)").all();
-      if (columns.length && !columns.some(column => column.name === "attempt_id")) {
-        db.exec("ALTER TABLE system_one_requests ADD COLUMN attempt_id TEXT");
+      const columns = new Set(db.prepare("PRAGMA table_info(system_one_requests)").all().map(column => column.name));
+      if (columns.size) {
+        // 只追加可空列，既不回填旧行，也不为新增 CHECK 扫描历史记录。
+        if (!columns.has("attempt_id")) db.exec("ALTER TABLE system_one_requests ADD COLUMN attempt_id TEXT");
+        if (!columns.has("text_bytes")) db.exec("ALTER TABLE system_one_requests ADD COLUMN text_bytes INTEGER");
+        if (!columns.has("attachment_bytes")) db.exec("ALTER TABLE system_one_requests ADD COLUMN attachment_bytes INTEGER");
       }
       db.exec(sql.schema);
-      const { attemptId, usage, timing, questionTypes, mediaTypes, requestBytes, responseBytes, ...fields } = attempt;
+      const {
+        attemptId, usage, timing, questionTypes, mediaTypes, textBytes, attachmentBytes, requestBytes, responseBytes, ...fields
+      } = attempt;
       const result = db.prepare(sql.insert).run({
         requestId: randomUUID(),
         attemptId: attemptId ?? null,
@@ -53,6 +58,8 @@ export function observer(settings: SystemOneSettings, custom?: Observer): Observ
         inputTokens: usage?.inputTokens ?? null,
         outputTokens: usage?.outputTokens ?? null,
         costUsd: usage?.costUsd ?? null,
+        textBytes: textBytes ?? null,
+        attachmentBytes: attachmentBytes ?? null,
         requestBytes: requestBytes ?? null,
         responseBytes: responseBytes ?? null,
         ...timing,

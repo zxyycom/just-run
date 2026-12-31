@@ -1,6 +1,6 @@
 # Proposal
 
-为 [#28](https://github.com/zxyycom/just-run/issues/28) 规划 System One 的详细用量统计，分开比较展开文本与原始附件。
+[#28](https://github.com/zxyycom/just-run/issues/28) 的实施计划：让 System One 调用方能分辨输入量变化来自展开文字还是附件。
 
 ## Why
 
@@ -8,17 +8,20 @@
 
 ## Outcome
 
-调用方能在 `details: true` 时把 `check-media` 的预检与同一输入的单次统计对照，分别看到原始附件字节和展开后的文本字节，并按自己维护的题单分组。通道收到的请求不变。
+开启 `details: true` 后，调用方能把 `check-media` 与同一输入的发送统计逐项对照，分别比较展开文本、原始附件和请求正文的字节数，再按本地题单组比较多次尝试。通道收到的请求不变。
 
 ## Scope
 
 ### Intended Change
 
-由 System One 在准备和编码实际输入时计算两项计数，复用于详细预检和选定的 `onAttempt` 或 SQLite。用 [#27](https://github.com/zxyycom/just-run/issues/27) 的尝试标识在调用方本地关联题单，完整分组验收需该能力。
+详细媒体预检增加 `textBytes`，详细发送统计增加 `textBytes` 和 `attachmentBytes`。两处共用展开与编码结果的计量规则，沿用 `requestBytes` 的紧凑 JSON 口径。
+
+调用方用 [#27 的尝试号](../../plugins/extensions/system-one/README.md#按尝试号核对统计)在本地关联题单。每次换新号，组名不进请求或统计；计量本身不要求传号。
 
 ### Resulting Impacts
 
-沿用 `requestBytes` 的正文口径；原始字节、文本字节和 token 各自独立。保持非详细模式、旧库和停记行为，预检不发请求、不落统计。图片尺寸、费用预测和分组策略留给使用方。
+- 更新 `onAttempt` 契约，兼容 #27 前的旧表和只补过尝试号列的中间表。已开启详情时，即使未传号，严格回调也要接受新增计量字段。
+- 普通检查仍不读附件，预检不发送、不记统计。保持执行回执、非详细模式、停记和单目标行为。图片尺寸、费用预测和分组策略留给使用方。
 
 ## Success Criteria
 
@@ -28,4 +31,6 @@
 
 ## Affected Owners
 
-[题目展开](../../plugins/extensions/system-one/src/questions.ts)、[协议](../../plugins/extensions/system-one/src/protocols.ts)、[媒体编码](../../plugins/extensions/system-one/src/media.ts)、[发送](../../plugins/extensions/system-one/src/action.ts)、[统计](../../plugins/extensions/system-one/metrics.ts)与[插件说明](../../plugins/extensions/system-one/README.md)。
+- [计量口径](../../plugins/extensions/system-one/README.md#比较输入量)与[分组演练](../../plugins/extensions/system-one/examples/system-one-composition.md#在本地按题单分组)。
+- [题目展开](../../plugins/extensions/system-one/src/questions.ts)、[文本计量](../../plugins/extensions/system-one/src/plan.ts)、[协议](../../plugins/extensions/system-one/src/protocols.ts)和[媒体编码](../../plugins/extensions/system-one/src/media.ts)。
+- [预检与发送](../../plugins/extensions/system-one/src/action.ts)、[公开契约](../../plugins/extensions/system-one/resources/schemas)、[统计写入](../../plugins/extensions/system-one/metrics.ts)和[统计表](../../plugins/extensions/system-one/resources/sql)。

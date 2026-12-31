@@ -51,15 +51,14 @@ exports:
     switch-source <alias> [projects...]:
       call: $cliSwitchSource
       output: terminal
-      description: 为当前 JR_HOME 的全局别名换源。先准备，再预览来源、导出和直链，确认后切换
-      help: |-
-        首个参数填 deps 中的全局别名 alias，按名准备填新源的发行名 name。
-        deps 的 source 只说明锁定来源。用 inspect <全局清单路径> 核对声明：须有清单地址或显式 source，且有匹配的 jr.lock。
-        预览和确认时可在别名后列项目根目录作为位置参数，仅用于核对。不要传 --in，也不要用 -- 转交它。
+      description: >-
+        为当前 JR_HOME 的全局别名 alias 换源，确认后才切换。
+        全局 jr.yaml 须显式指定清单地址或 source，且与 jr.lock 匹配。用 inspect <清单路径> 查声明，global-jr deps 查锁定来源。
+        预览和确认时，项目根目录是可选位置参数，仅用于核对，不支持 --in
       options:
-        prepare: {type: string, description: "传发行清单地址，或配合 --source 传发行名[@精确版本]。只准备候选，可能联网，返回 candidate"}
+        prepare: {type: string, description: "传发行清单地址，或配合 --source 传新源的发行名 name[@精确版本]。只准备候选，可能联网，返回 candidate"}
         source: $/defs/source
-        candidate: {type: string, description: 用同一 JR_HOME 返回的 candidate 路径只读预览，归属不明时不给 token}
+        candidate: {type: string, description: 传同一 JR_HOME 返回的路径，只读预览来源、导出和直链。链接归属不明时不给 token}
         rollback: {type: string, description: 用成功换源返回的 rollback 预览切回，包括因导出消失而撤下的链接}
         confirm: {type: string, description: 核对每条链接后重传原预览参数，加此选项并传入本次 token。应用时旧直链会短暂缺失}
       exclusive: [prepare, candidate, rollback]

@@ -6,6 +6,8 @@
 
 **开发插件**：固定值和批次文件里的值可直接传给处理函数，[无需 Settings](docs/development.md#什么时候需要-settings)。要沿用用户偏好，入口须按声明[读取设置](docs/development.md#从-node-调用)再传值。
 
+**独立 Node 应用**：从 JR 发行附件[取得并锁定 `@just-run/settings`](../../docs/composition/node-modules.md)，再按需[选择导入入口](docs/development.md#从-node-调用)。不必安装管理命令。
+
 ## 找到插件和可填字段
 
 先[准备全局命令](../../docs/composition/tools.md#运行-jr)。在含 `jr.yaml` 的项目根目录运行第一条，把后两条中的 `image` 换成查到的标识或别名：

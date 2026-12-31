@@ -8,7 +8,8 @@
 
 ## 在受信 Node 进程内出链
 
-在应用中安装插件包后，按下例导入。也可直接使用构建目录中的 `access.mjs`，保留同级的 `index/` 及其中的 SQL 文件，改用相对路径导入。运行时无需 JR 或 Bun。
+用[发行附件](../README.md#启用与离线试用)时，从 `@just-run/object-store-access` 导入。它含类型声明和索引 SQL，不依赖 Settings。完整插件或单选全参数模块仍按下例的子路径导入。
+也可相对导入构建目录中的 `access.mjs`，保留同级的 `index/` 及其中的 SQL 文件。运行时无需 JR 或 Bun。
 
 先确认允许上传原件并核准接收方。将示例目标和路径换成[实际配置](../README.md#选择存储配置)，由调用方提供凭据和发送函数 `send`。`send` 只向核准的接收方交付链接，不把链接写入日志、回执或 JR 结果。
 
@@ -30,7 +31,7 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 - **凭据**：`accessKeyId` 与 `secretAccessKey` 成对传入；都省略时才从[执行环境](../README.md#显式使用执行环境)取钥。
 - **策略**：按[限额和链接时长](../README.md#配置限额和链接时长)表传同名字段，如 `maxBytes: 134217728`，省略时用内置默认值。
 
-两个 Node 入口都返回以下单件客户端：
+全参数和默认入口都返回以下单件客户端：
 
 | 调用 | 结果 |
 | --- | --- |
@@ -45,11 +46,11 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 
 ### 仅凭本地确认批量出链
 
-以下函数也从 `access.mjs` 导入，须传 `AbortSignal`。它们只查本机索引，默认从执行环境取签名凭据。
+从所选全参数入口导入以下函数。出链须传 `AbortSignal`，只查本机索引，默认从执行环境取签名凭据。
 
-- `await readLinks(receipt, signal)` 从环境读取存储配置，按回执顺序返回链接数组。缺少确认时，先用 `resolve` 复查。
-- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。
-  对每份原件调用 `identify(buffer)` 组成 `items`；用 `destination(process.env)` 取得执行环境的 `binding`。
+- `await readLinks(receipt, signal)` 从 `process.env` 读取存储配置，按回执顺序返回链接数组。缺少确认时，交给执行端用 [`resolve`](../README.md#选择命令) 复查。
+- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，Map 以摘要为键。
+  `items` 由各原件的 `identify(buffer)` 结果（`sha256`、`size`、`mediaType`）组成，`binding` 取自 [`destination(env)`](../README.md#显式使用执行环境)。
 
 `readLinks` 从执行环境读取限额和默认时长；`confirmedLinks` 使用传入绑定中的策略，绑定未提供策略时用内置默认值。导出的 `maxBytes` 也只表示内置默认值。
 

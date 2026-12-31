@@ -1,6 +1,8 @@
 # 按场景运行示例
 
-先[准备 `jr` 和 `global-jr`](../docs/composition/tools.md#运行-jr)。从 `global-jr check` 返回的 `readme` 所在目录取本版文件。把选中的文件和目录一起复制到空工作目录，保留相对路径，只改副本。**预览也会加载模块，只用受信的文件。**
+**直接导入 Node 包**：按[公开模块示例](../docs/composition/node-modules.md)在仓库外编译 TypeScript。用 `main.mts` 读取设置、识别 PNG 和读写统计，用 `confirm.mts` 离线核对索引与出链。
+
+**使用 JR**：先[准备 `jr` 和 `global-jr`](../docs/composition/tools.md#运行-jr)。从 `global-jr check` 返回的 `readme` 所在目录取本版文件。把选中的文件和目录一起复制到空工作目录，保留相对路径，只改副本。**预览也会加载模块，只用受信的文件。**
 
 只有 `just-run.min.mjs` 时，可照着[手写回调](plugin-callbacks.md#手写回调)或[源码联调](plugin-package.md#直接引用作者清单)创建全部文件。需要随附材料时，取同版完整发行版。
 

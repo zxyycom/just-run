@@ -147,6 +147,7 @@ exports:
 
 ## 在程序中使用
 
+- **直接导入 Node 模块**：从指定发行[取得并锁定 Settings、Object Store Access 或 Metrics](docs/composition/node-modules.md)。可在仓库外用 TypeScript 试跑，无需安装或构建 JR。
 - **调用本地动作**：[Node 运行库](plugins/runtime/README.md)可以直接绑定函数，也可以[按声明调用动作](plugins/runtime/README.md#按声明调用动作)。本地执行无需全局 JR。
 - **连接已有服务**：按应用语言选择 [Node](plugins/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](plugins/service/docs/clients/python-rust.md)。
 

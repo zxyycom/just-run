@@ -2,6 +2,8 @@
 
 `@just-run/metrics` 为 Node.js 24.18+ 应用打开短时 SQLite 连接。应用决定是否记录、写到哪里、用哪张表以及如何报告故障；开启记录后才调用 `writeMetrics`。
 
+可按[公开 Node 包取件指南](https://github.com/zxyycom/just-run/blob/main/docs/composition/node-modules.md)从提供 Metrics 的 JR 发行版安装原包。按所选发行的提交查看对应说明；Metrics 单独定版，无需构建 JR。
+
 ```js
 import { readMetrics, writeMetrics } from "@just-run/metrics";
 

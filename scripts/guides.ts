@@ -9,6 +9,8 @@ import runtime from "../plugins/runtime/package.json" with { type: "json" };
 export const guideFiles = [
   "skills/just-run/SKILL.md",
   "examples/command-tree/jr.yaml", "examples/command-tree/text.mjs", "examples/command-tree/count.yaml",
+  "examples/public-modules/package.json", "examples/public-modules/tsconfig.json",
+  "examples/public-modules/main.mts", "examples/public-modules/confirm.mts",
   "plugins/cli/examples/command-tree/jr.yaml", "plugins/cli/examples/command-tree/text.mjs",
 ];
 
@@ -16,7 +18,7 @@ export const guideFiles = [
 const pages = new Set([
   "README.md", "docs/architecture/principles.md", "docs/releases/upgrade.md",
   "docs/composition/tools.md", "docs/composition/exports.md", "docs/composition/manifest.md",
-  "docs/composition/commands.md", "docs/composition/invocation.md",
+  "docs/composition/commands.md", "docs/composition/invocation.md", "docs/composition/node-modules.md",
   "examples/README.md", "examples/command-tree/README.md", "examples/service/README.md",
   "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
   "plugins/README.md", "plugins/launcher/README.md", "plugins/launcher/docs/managed.md", "plugins/declarations/README.md",

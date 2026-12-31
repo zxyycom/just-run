@@ -43,6 +43,7 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 插件需单独接入，运行需要 Node.js 24.18+。按手里的文件选择入口：
 
+- **JR 发行附件**：只用[全参数客户端](docs/integration.md#在受信-node-进程内出链)时，按[取件指南](https://github.com/zxyycom/just-run/blob/main/docs/composition/node-modules.md)安装 `@just-run/object-store-access`，从包根导入。它不提供命令、动作或默认客户端。
 - **完整插件包**：准备 JR、pnpm 11.9.0 和 tar。用 `global-jr add ./object-store.tgz` 全局接入，或[只在项目中挂载](docs/integration.md#接入插件包)。
 - **单选 Node 模块包**：按公开的子路径导入[全参数客户端](docs/integration.md#在受信-node-进程内出链)或[默认客户端](docs/integration.md#默认-node-入口)，无需挂载命令。
 - **JR 源码**：准备 JR 和 Bun，在已恢复依赖的仓库根目录用 `global-jr use ./plugins/extensions/object-store` 构建并全局启用。

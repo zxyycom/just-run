@@ -136,6 +136,8 @@ export default async function image() {
 
 ### 改用 Node 包交付
 
+独立 Node 应用按[取件指南](../../../docs/composition/node-modules.md)锁定发行附件，从 `@just-run/settings` 导入。只有复用完整 JR 的随版包时，才按以下步骤安装：
+
 1. 在项目的 `package.json` 中填写 `name`，将 `@just-run/settings` 写进 `dependencies`。使用完整发行版中 `packages/settings/package.json` 标明的精确版本。
 2. 准备 pnpm 11.9.0 和 tar，在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../install/docs/dependencies.md#复用随版包)。已有锁时按锁恢复。
 3. 将导入名从 `"./index.mjs"` 改为 `"@just-run/settings"`。

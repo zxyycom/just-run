@@ -18,7 +18,7 @@
 | [接入目录或包](docs/dependencies.md#直接使用源码和包) | `global-jr add ../tool --in .` | 纯 JR 目录引用源码；有 `package.json` 的目录交给 pnpm |
 | [先备齐发行制品](docs/releases.md#预取发行版) | `global-jr install stamp --source local --in .` | 发行版只预取。换成包别名时不能带 `--source`，且可能换版 |
 | [启用发行版](docs/releases.md#指定发行清单) | `global-jr use ./feed/jr.yaml --in .` | 写入声明和锁；也可按发行名选源 |
-| [切换已绑定版本](docs/releases.md#持久切换) | `global-jr update stamp --in .` | 省略别名会更新全部依赖，含 pnpm 包 |
+| [按原声明换版](docs/releases.md#持久切换) | `global-jr update stamp --in .` | 省略别名会更新全部依赖，含 pnpm 包 |
 | [移除绑定](docs/dependencies.md#移除依赖与处理失败) | `global-jr remove stamp --in .` | 先查仍在使用它的命令、请求和服务 |
 
 **不要用 `install .` 代替 `install --in .`**。`install` 和 `use` 把位置参数中的目录当作[待构建的作者项目](docs/releases.md#从作者目录安装)，会在本机发布。只对获准执行的受信源码这样做。
@@ -77,9 +77,10 @@ console.log(result.manifests);
 
 ### 从 Node 更换全局发行源
 
-使用 `manageDependencies("switch-source", args)`，不传使用方清单。各步的 `args` 如下，返回字段见[换源指南](docs/releases.md#更换发行源)：
+先按[换源指南](docs/releases.md#更换发行源)核对全局别名、显式来源和锁。调用 `manageDependencies("switch-source", args)`，不传使用方清单：
 
 1. 准备：`{alias: "engine", prepare: "just-run@0.4.0", source: "mirror"}`。`engine` 是全局别名，`just-run` 是发行名。
    按地址准备则传 `prepare: "./mirror/just-run/jr.yaml"`，省略 `source`。
-2. 只读预览：`{alias: "engine", candidate, projects: ["./app"]}`，用上一步的 `candidate`。可选的 `projects` 仅用于核对。切回时传 `rollback` 代替 `candidate`。
-3. 获准后原样重传预览参数，加 `confirm: token`，值为本次预览的 `token`。
+2. 只读预览：`{alias: "engine", candidate, projects: ["./app"]}`，用上一步的 `candidate`。切回时用 `rollback` 代替 `candidate`。
+   可选的 `projects` 仅用于核对，相对路径从调用时的工作目录算起。
+3. [核对影响](docs/releases.md#准备候选与只读预览)并获准后，原样重传预览参数，加 `confirm: token`。换源和切回各用本次预览的 `token`。

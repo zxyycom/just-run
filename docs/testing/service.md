@@ -6,22 +6,30 @@
 
 ## 选择源码检查
 
-常规测试用 `bun run gate --scope hosting` 补验，单独复跑例如 `node --test tests/hosting/faults.test.ts`。
+宿主与客户端一起补验用 `bun run gate --scope hosting --scope service`，单独复跑例如 `node --test tests/hosting/faults.test.ts`。
 
 | 要查什么 | 进程内观察点 |
 | --- | --- |
 | 故障与接续 | [跨批计数、停发状态持久化与恢复写入失败](../../tests/hosting/faults.test.ts) · [保存、版本切换与原单接续](../../tests/hosting/host.test.ts) · [额度与快照故障](scheduling.md#验证保存和恢复) |
 | 绑定与依赖 | [同版重载、授权与隔离](../../tests/hosting/host-bindings.test.ts) · [可选 peer 缺席、CommonJS 目录 `main` 与包元数据冻结](../../tests/hosting/host-dependencies.test.ts) |
 | 动态接入 | [预览、授权、开发重载与退出](../../tests/hosting/attachments.test.ts) · [归档与接续](#区分两条恢复路径) |
-| 触发与时间 | [宿主触发](../../tests/hosting/host-triggers.test.ts) · [事件回调与可控时钟](../../tests/service/events.test.ts)（`service` 领域） |
+| 触发与时间 | [宿主触发](../../tests/hosting/host-triggers.test.ts) · [`node --test tests/service/events.test.ts`](../../tests/service/events.test.ts) 核对 `createEvents` 事件回调、退订与可控时钟 |
 
 在 Windows 上，`host-bindings`、`host-dependencies` 和 `attachment-archive` 需要在临时目录中创建目录联接。
+
+### 续读批次事件
+
+- **宿主保存与恢复**：[`node --test tests/hosting/batch-events.test.ts`](../../tests/hosting/batch-events.test.ts)。模拟增量或检查点发布前后报错，重开后同号重提，接管、结算与外发应各一次。
+  保留窗口前一条的游标仍能续读；更早的游标、旧分支独有的游标或上界应报 410。
+- **回环客户端**：[`node --test tests/service/batch-events.test.ts`](../../tests/service/batch-events.test.ts)。两个读者独立补读：列表前后都只有 A，仍能读到 B 的 `removed`；清理后同号重交应换 `submissionId`。
+  一删一增后列表总数不变，带旧基线 `at` 翻页应报 409，按[重建现状](../../plugins/service/docs/requests/batches.md#首次核对或重建现状)复核。
 
 ### CLI 与客户端
 
 运行 [`node tests/service/service.integration.ts`](../../tests/service/service.integration.ts) 对照 CLI 和服务回执：
 
 - **连接与提交**：端口冲突、只连接、并发按需启动、同号冲突、暂停恢复与切版。
+- [批次事件](../../plugins/service/docs/requests/batches.md#从已处理的位置继续)：换空状态后，`batch events` 用原游标应报 410 并提示重新取尾。恢复原状态后，用 `--until` 续读到原上界，重放激活不新增事件。
 - [按执行号控制](../../plugins/service/docs/requests/executions.md)：多选暂停后单项恢复，按原操作号能查到两项当前状态；缺少 `executionControl: 1` 时不发控制请求。
 - [改序和激活](../../plugins/service/docs/operations/queue.md)：对照 `--held` 和 `submitHeld`，核对 `queueVersion: 2`、普通用户改序或激活报 403、重用旧修订报 409。重启后 `resume` 不放行，按原身份激活并重放只执行一次。
 
@@ -57,7 +65,7 @@
 
 ## 用制品复跑
 
-已有默认构建时，单独验证 CLI 可运行 `node tests/service/service.integration.ts dist/just-run.min.mjs`。
+已有默认构建时，运行 `node tests/service/service.integration.ts dist/just-run.min.mjs` 复验 [CLI 场景](#cli-与客户端)。脚本用制品启动服务，仍用源码客户端对照。
 
 要复跑第二轮，按[保留第二轮制品](../development/build.md#保留第二轮制品)准备 `$cli` 和 `$second`。`tests/distribution/build.integration.ts` 退出时会清理临时产物。
 

@@ -1,20 +1,36 @@
 # 验证外部工具与可选项目
 
-按[源码准备](../development/setup.md#从本仓运行)恢复依赖，在 JR 根目录运行 `bun run gate --scope integrations`，补验媒体输入、对象存储等常规测试。清单外插件须另点名。真实程序和制品按下列专项复跑，使用受信程序、合成输入和[隔离环境](strategy.md#隔离与证据)。
+[恢复依赖](../development/setup.md#从本仓运行)后，在 JR 根目录用 `bun run gate --scope integrations` 补验媒体输入、对象存储等。独立插件和制品另验。使用受信程序、合成输入和[隔离环境](strategy.md#隔离与证据)。
 
 ## 独立插件与统计库
 
-清单外的插件先[点名准备](../development/setup.md#维护独立插件)。以下常规检查使用合成数据：
+清单外插件先[点名准备](../development/setup.md#维护独立插件)。
 
-| 对象 | 常规检查 | 观察点 |
+| 对象 | 源码检查 | 观察点 |
 | --- | --- | --- |
-| [Mihomo](../../plugins/extensions/mihomo/README.md) | `bun run gate --plugin extensions/mihomo` | 只读摘要、观测与测量边界 |
+| [Mihomo](../../plugins/extensions/mihomo/README.md) | `bun run gate --plugin extensions/mihomo` | 离线模拟身份、管道和网络，核对只读摘要、观测和测量 |
 | [Magpie](../../plugins/extensions/magpie/README.md) | `bun run gate --plugin extensions/magpie` | [状态查询](../../plugins/extensions/magpie/test/status.test.ts)对照静态路径、缺少执行端和按需调用；另查发现、选账户、缓存命中后目标变动和不重放 |
 | [System One](../../plugins/extensions/system-one/README.md) | `bun run gate --plugin extensions/system-one` | 离线检查、替换通道与统计故障。手动接入见[离线组合示例](../../plugins/extensions/system-one/examples/system-one-composition.md) |
 | [Metrics](../../plugins/extensions/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` | 缺库、锁冲突和事务清理 |
 
-验证 Mihomo 的同包交付，另需 Bun、pnpm 11.9.0 和 tar。
-准备好插件后，运行 [`node plugins/extensions/mihomo/test/mihomo.integration.ts`](../../plugins/extensions/mihomo/test/mihomo.integration.ts)，核对 JR 入口、Node 导入和类型。
+复跑源码，失败时对照上表说明：
+
+- **进程名与路径尾名冲突**：`node --test plugins/extensions/mihomo/test/mihomo.test.ts`。快慢帧单侧名称异常时，保留另一侧、流量总数和行序。
+- **受信 Node 核验原连接**：`node --test plugins/extensions/mihomo/test/verification.test.ts`。
+  同源冲突时 `verifyConnection` 返回 `null`；`queryExitWithVerification` 校验 TLS 后取证，放行才发出口 GET。
+- **回执错配**：`node --test plugins/extensions/system-one/test/attempts.test.ts`。
+  同题倒序完成，SQLite 和 `onAttempt` 分别按 `attemptId` 查回，重号不合并。
+- **文本和附件计量**：`node --test plugins/extensions/system-one/test/inputs.test.ts`。
+  开启 `details: true` 换图、拆题，`check-media` 的展开文本、原始附件和 JSON 字节数应与回调或入库统计逐笔一致。
+
+### 验收插件制品
+
+**Mihomo 同包交付**（Bun、pnpm 11.9.0、tar）：`node plugins/extensions/mihomo/test/mihomo.integration.ts`。
+
+- 源码 JR 的 `mihomoSummary` 只返回四个摘要字段。
+- 独立 Node 离线核对导入、类型、实走链和出口查询。冲突时默认只给进程名，`withProcessEvidence` 快慢帧都保留进程名和路径尾名。
+
+[System One 随包快照演练](../../plugins/extensions/system-one/docs/snapshots.md)：在包外离线手动切换、回退模型参数或 AA 评测，另一份保持不变。
 
 ### 离线制品联验
 
@@ -34,12 +50,12 @@
 
 #### 离线安装 System One 消费项目
 
-在源码副本[准备 System One](../development/setup.md#维护独立插件)，再运行 [`node plugins/extensions/system-one/test/consumer.integration.ts "<JR 构建目录>"`](../../plugins/extensions/system-one/test/consumer.integration.ts)：
+在已准备插件的源码副本运行 `node plugins/extensions/system-one/test/consumer.integration.ts "<JR 构建目录>"`：
 
-- **安装结果**：消费项目省略可选的 Metrics。生成安装包后移开原项目，用 Node 在新目录安装。检查安装后的项目依赖中既没有 Metrics，也没有 Magpie。
-- **查询和检查**：挂载的 `models` 返回本地型号详情，`schema` 包含 `account`。
-  阻止导入其他 `@just-run/*` 入口后，`@just-run/system-one/inspect` 仍能检查请求，结果与 `jr review judge <file>` 一致。
-- **通道选择**：显式 `via` 命中 `$offline`，设置请求选出的授权回调命中 `$send`。两者的 `answers.arrived.probability` 都应为 `1`。
+- **安装**：消费项目省略可选的 Metrics。打包后移开原项目，用 Node 在新目录安装，应无 Metrics 和 Magpie 依赖。
+- **查询**：`models` 返回本地型号详情，`schema` 含 `account` 和 `attemptId`。纯文本样本的 `check-media` 返回 `textBytes: 39`、`attachmentBytes: 0`。
+- **独立检查**：阻止导入其他 `@just-run/*` 入口后，`@just-run/system-one/inspect` 与 `jr review judge <file>` 结果一致。
+- **通道**：显式 `via` 走 `$offline`，设置请求选出的授权回调走 `$send`。两者的 `answers.arrived.probability` 均为 `1`，后者详情还带回输入的 `attemptId`。
 
 只验可选依赖的保留、省略和锁冲突时，选[安装和交付专项](entrypoints.md#安装和交付专项)中的 `ignored-optional-delivery.integration.ts`，无需完整构建。
 

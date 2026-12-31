@@ -80,6 +80,18 @@ node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.t
 - **使用安装结果**：[组合管理动作、查询与失败中止](../../tests/installation/management-actions.test.ts) · [临时 shell 配置与路径设置](../../tests/installation/setup.test.ts) · [直接包依赖与默认动作](../../tests/installation/package-project.test.ts)
 - **目录安装**：[打包](../../tests/distribution/delivery-bundle.test.ts) · [发行依赖搬移](../../tests/distribution/delivery-releases.test.ts) · [归档还原](../../tests/installation/delivery-archive.test.ts) · [现场配置](../../tests/installation/delivery-site.test.ts) · [升级和回滚](../../tests/installation/managed-delivery.test.ts)
 
+### 核对全局发行别名换源
+
+同源 `update` 换版时，复跑[全局短命令](#核对全局短命令)，核对可执行的直链与锁定版本一致。
+全局声明已指定来源时，`use` 应拒绝冲突的来源。要换源，复跑 [`switch-source`](../../plugins/install/docs/releases.md#更换发行源)：
+
+- **源码**：[`node --test tests/installation/source-switch.test.ts`](../../tests/installation/source-switch.test.ts)。预览不执行项目代码；确认换源、切回后，新进程运行 `stamp` 应分别命中 B、A。
+  注入撤链、写声明或锁、建链故障，核对原件和权限。遇并发替换应保留外来文件，按未恢复路径[核对换源记录](../../plugins/install/docs/dependencies.md#核对换源记录)。
+- **安装版**：[`node tests/distribution/tool-actions.integration.ts dist`](../../tests/distribution/tool-actions.integration.ts)（[独占的完整构建目录](../development/build.md#独立构建-just-run) `dist`、Bun、pnpm 11.9.0、tar）。
+  同版异源时，`$manage.switchSource` 预览，CLI 确认，`$manage.deps` 应指向新源和候选目录。
+- **[受管部署](#复跑受管入口集成测试)**：换源、切回后，`global-jr deps just-run` 的来源和版本应分别对应 0.3.0、0.4.0。
+  两次 `default.json` 原文都不变，`global-jr check` 的 `jr` 和 `entry` 都应对应初始 0.4.0 宿主。
+
 ### 核对受管入口
 
 先[隔离现场](strategy.md#隔离与证据)。从仓库根运行选版、安装核验和[预览发布测试](../../tests/installation/managed-plan.test.ts)：

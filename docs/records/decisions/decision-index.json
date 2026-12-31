@@ -125,7 +125,7 @@
       "261231-confirm-global-release-source-switches": "sha256:f0a7113449b7e3958d791d586724a889517c9d8e13177abdf416a18058085303",
       "261231-correlate-system-one-attempts-locally": "sha256:60a85e5b5aafe20cd09a6061acf36ad6d8188d1137b49075d2f65f5442625357",
       "261231-measure-system-one-expanded-inputs": "sha256:7620562ebbcbfe0b95216e3bdfe0e6d2eea19980890de377cfe53641e238852e",
-      "261231-resume-hosted-batch-events": "sha256:76b1d1a0820efc1196a6a423100defacf2792aa3575e9a1d18bd1b4b485c0aee",
+      "261231-resume-hosted-batch-events": "sha256:bcec73ffac1b8dd0b779af16164b50472c4307a5a5d86ad2ec4411edad2f3462",
       "261231-separate-mihomo-process-evidence-from-attribution": "sha256:1f42660dbf3e07f0a48b605306edcb2d8f98afc10e93e5701923f13ccd8dd7c9",
       "261231-verify-mihomo-original-connection-before-send": "sha256:3848ec1a067f98abfb7ba15503c7fe76ff8fb584414b713aa0ef492ab46eb0c0"
     },
@@ -2206,7 +2206,7 @@
       "sourcePath": "261231-resume-hosted-batch-events.md",
       "title": "用有界事件日志续查托管批次变化",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-31T07:25:09Z",
       "purpose": "让不同进程断线后能补读已提交的批次变化，并知道何时无法再证明历史连续",
       "background": "两次相同列表之间可能有批次被接管又清理，进程通知和恢复增量都不能作为客户端的续读依据",

@@ -1,9 +1,17 @@
+import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
 import type { Socket } from "node:net";
 import tls from "node:tls";
 import { delay, portNumber } from "./frames.ts";
-import { accepted, bounded, type Budget, fail, jsonBody, reply, withPipe } from "./pipe.ts";
+import { accepted, bounded, type Budget, checkCaller, fail, jsonBody, reply, withPipe } from "./pipe.ts";
+import {
+  bindConnection, type ExitVerification, readEvidence, requirePermission, verificationOptions,
+} from "./verification.ts";
+
+export {
+  verifyConnection, type ConnectionEvidence, type ExitVerification, type OriginalConnection, type VerificationOptions,
+} from "./verification.ts";
 
 const reserved = new Set(["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "DNS", "GLOBAL"]);
 const privateSuffix = new Set([
@@ -59,20 +67,50 @@ function tunnel(port: number, budget: Budget) {
   });
 }
 
-export async function queryExit(port: number, signal: AbortSignal): Promise<unknown> {
+async function exit(port: number, signal: AbortSignal, input?: ExitVerification): Promise<unknown> {
   if (!(signal instanceof AbortSignal)) fail();
-  let stage: "proxy" | "ipquery" = "proxy";
+  let stage: "proxy" | "ipquery" | "verification" = input ? "verification" : "proxy";
   return bounded(signal, async budget => {
+    const options = input && { ...verificationOptions(input, budget.check), allow: input.allow };
+    if (options) {
+      if (typeof options.allow !== "function") fail();
+      options.checkSetup();
+      stage = "proxy";
+    }
+    const startedAt = options ? Date.now() : 0;
     const socket = await tunnel(portNumber(port), budget);
-    stage = "ipquery";
+    let secure: tls.TLSSocket | undefined;
     let agent: https.Agent | undefined;
     let request: http.ClientRequest | undefined;
     let response: http.IncomingMessage | undefined;
     try {
+      if (options) {
+        stage = "verification";
+        options.checkSetup();
+      }
+      stage = "ipquery";
       budget.check();
+      const connect = () => tls.connect({ socket, servername: host, rejectUnauthorized: true });
+      if (options) {
+        secure = connect();
+        const lost = new AbortController();
+        const disconnect = () => lost.abort();
+        secure.once("error", disconnect).once("close", disconnect).once("end", disconnect);
+        const live = AbortSignal.any([budget.signal, lost.signal]);
+        await once(secure, "secureConnect", { signal: live });
+        budget.check();
+        if (secure.authorized !== true) fail("DENIED");
+        stage = "verification";
+        const target = bindConnection({ socket: secure, proxyPort: port, host, port: 443, startedAt });
+        const { deliver, guard } = await readEvidence(target, live, options);
+        const evidence = deliver();
+        requirePermission(() => options.allow(evidence));
+        guard();
+        stage = "ipquery";
+      }
       agent = new https.Agent({ maxCachedSessions: 0, keepAlive: false });
-      // 只允许在本次 CONNECT 移交的流上建立 TLS。
-      agent.createConnection = () => tls.connect({ socket, servername: host, rejectUnauthorized: true });
+      // 已核验时只交回原 TLS 流，默认调用仍由 agent 在本次隧道内握手。
+      agent.createConnection = () => secure ?? connect();
       request = https.request({
         ...limits, hostname: host, path: "/?format=json", method: "GET",
         headers: { Accept: "application/json" }, agent, signal: budget.signal,
@@ -85,6 +123,7 @@ export async function queryExit(port: number, signal: AbortSignal): Promise<unkn
       response?.destroy();
       request?.destroy();
       agent?.destroy();
+      secure?.destroy();
       socket.destroy();
     }
   }).catch((error: unknown) => {
@@ -92,4 +131,16 @@ export async function queryExit(port: number, signal: AbortSignal): Promise<unkn
     if (error instanceof Error && error.name !== "AbortError") Object.assign(error, { stage });
     throw error;
   });
+}
+
+export function queryExit(port: number, signal: AbortSignal): Promise<unknown> {
+  return exit(port, signal);
+}
+
+export async function queryExitWithVerification(
+  port: number, signal: AbortSignal, options: ExitVerification,
+): Promise<unknown> {
+  if (signal instanceof AbortSignal) checkCaller(signal);
+  if (!options) fail();
+  return exit(port, signal, options);
 }

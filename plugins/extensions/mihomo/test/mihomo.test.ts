@@ -1,26 +1,15 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { inspect } from "node:util";
 import { loadActions } from "../../../local/requests.ts";
 import { executeBatch } from "../../../execution/index.ts";
 import { expandRequest } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
-import { json, offline } from "./mihomo-fixture.ts";
+import { json, lab } from "./mihomo-fixture.ts";
 
-function lab(t: TestContext) {
-  const io = offline(t.mock);
-  const platform = process.platform;
-  Object.defineProperty(process, "platform", { value: "win32" });
-  t.after(async () => {
-    Object.defineProperty(process, "platform", { value: platform });
-    await turn();
-    io.verify();
-  });
-  return io;
-}
 const frame = { connections: null, uploadTotal: 0, downloadTotal: 8 };
 const get = (path: string) => "GET " + path + " HTTP/1.1";
 const invalid = { code: "MIHOMO_INVALID_RESPONSE" };
@@ -228,6 +217,7 @@ test("进程证据拒绝相对路径、URL 和命令行；默认投影仍只在�
     "C:\\FixtureDir\\Alpha.exe --out=Beta.exe", '"/FixtureDir/Alpha.exe" Beta.exe', "/FixtureDir/Alpha.exe /Beta.exe",
     "/usr/bin/runner ../helpers/Beta.exe", "/usr/bin/runner -x helpers/Beta.exe", "C:/FixtureDir/tool.exe/c helpers/Beta.exe",
     "C:/FixtureDir/", "/FixtureDir/..",
+    "file:/FixtureDir/Beta.exe",
   ];
   serveFrame(io, { ...frame, connections: paths.map(processPath => ({ metadata: { processPath } })) });
   for (const sample of [(await withProcessEvidence.readController()).connections, await withProcessEvidence.connectionReader()()]) {
@@ -248,6 +238,7 @@ test("进程证据拒绝相对路径、URL 和命令行；默认投影仍只在�
     { id: "spaced", metadata: { process: "Baker - Test.exe" } },
     { id: "directory", metadata: { processPath: "C:\\Users\\Demo\\OneDrive - Lab\\Baker.exe" } },
     { id: "relative-error", metadata: { process: 42, processPath: paths[0] } },
+    { id: "single-slash", metadata: { processPath: "file:/FixtureDir/Beta.exe" } },
   ] });
   for (const sample of [(await readController()).connections, await connectionReader()()]) {
     assert.deepEqual(sample.connections.map(row => [row?.id, row?.metadata?.process, row?.metadata?.processPath]), [
@@ -255,7 +246,7 @@ test("进程证据拒绝相对路径、URL 和命令行；默认投影仍只在�
       ["name", "Alpha.exe", null], ["path", null, "Beta.exe"],
       ["unknown", "unknown", null], ["unsafe", null, null], ["command", null, null],
       ["argument", null, null], ["spaced", "Baker - Test.exe", null], ["directory", null, "Baker.exe"],
-      ["relative-error", null, null],
+      ["relative-error", null, null], ["single-slash", null, "Beta.exe"],
     ]);
     assert.doesNotMatch(JSON.stringify(sample), /Fixture/);
   }

@@ -47,7 +47,8 @@ run: {$monitor.mihomoSummary: {}}
 
 ### 核对两份进程名
 
-默认的 `metadata.processPath` 在 `process` 缺少或空白时回退到文件名，允许相对路径，忽略 URL。字符串 `unknown` 会阻止回退。
+默认的 `metadata.processPath` 在 `process` 缺少或空白时回退到文件名，允许相对路径。字符串 `unknown` 会阻止回退。
+默认入口排除含 `://` 的路径，但 `file:/Dir/App.exe` 仍可回退到 `App.exe`；证据投影会拒绝这种路径。
 
 若一个名称字段类型错误，默认入口只在其余字段通过校验时保留另一侧的合格名称，此时路径须为绝对路径。若还伴有网络或流量字段错误，快帧该行返回 `null`，慢帧拒绝整帧。
 
@@ -97,11 +98,62 @@ const comparisons = frame.connections.map(row => {
   返回毫秒数，零表示测量失败；仅此操作将控制器 503/504 转为零。
 - **本次出口**：`queryExit(port, signal)` 向本机回环的指定混合端口发一次 CONNECT，在隧道内校验 TLS 并 GET `https://api.ipquery.io/?format=json`（最多 16 KiB）。返回解析后的 `unknown`，应用校验业务字段并脱敏。
 
-  该结果仅代表本次请求，不能归因到叶节点。非取消的传输错误用 `stage` 区分 `proxy`（建隧道）和 `ipquery`（隧道内）。
+  该结果仅代表本次请求。默认不读管道，没有叶节点归属依据。非取消的传输错误用 `stage` 区分 `proxy`（建隧道）和 `ipquery`（隧道内）。
+
+## 在应用请求发送前核对原连接
+
+只用于受信 Node 应用已获准的操作，另需获准读取本机连接。固定出口查询用 `queryExitWithVerification`，返回值与 `queryExit` 相同。
+给 `queryExit` 追加参数不会开启核验。下例只允许应用能确认的实走链：
+
+```js
+import { queryExitWithVerification } from "@just-run/mihomo/measure.mjs";
+
+function checkedExit(port, signal, authorize, acceptChain) {
+  return queryExitWithVerification(port, signal, {
+    authorize, timeoutMs: 250,
+    allow: evidence => evidence !== null && acceptChain(evidence.chains),
+  });
+}
+```
+
+插件在原 CONNECT 隧道内校验 TLS，成功后才绑定这条连接、取证并征求 `allow` 的决定。只有同步返回 `true` 才在原连接上发一次 GET。
+要允许未知时继续且不归因，可将条件改为 `evidence === null || acceptChain(evidence.chains)`。
+
+### 核对应用自有的连接
+
+在建立本次隧道前记下 `startedAt = Date.now()`，校验证书和目标身份成功后、发送前调用：
+
+```js
+import { verifyConnection } from "@just-run/mihomo/measure.mjs";
+
+const evidence = await verifyConnection(
+  { socket, proxyPort, host, port, startedAt }, signal, { authorize, timeoutMs: remainingMs },
+);
+```
+
+`socket` 是仍可读写的原 TLS 连接，两端为回环地址，对端端口为 `proxyPort`。`host` 和 `port` 是隧道目标，ASCII 主机名须与 TLS 的服务器名称一致。
+
+`verifyConnection` 在读取策略前固定连接对象、两端地址和端口、目标及 `startedAt`。复核时若身份改变，直接停止，不改认另一条连接。
+应用负责取消和关闭连接，发送前须复核授权、时限和原连接状态。
+
+### 如何使用依据和预算
+
+两个入口都至多 GET 一次 `/connections`，无需累计量。按来源地址和端口找唯一连接，核对 TCP、目标主机与端口、连接标识、开始时间和非空链。
+
+帧中 `start` 须带时区，按 Unix 毫秒落在建隧道前记录的时刻与核验开始之间。接受映射回环地址和 1–5 位的十进制端口字符串。若有入站地址或端口，也须与代理端一致。
+
+- **停止操作**：父 `signal` 取消优先。原连接失效或权限拒绝也直接失败，包括接收正文期间的访问拒绝。`authorize()` 会多次同步复核授权；回调抛错或未返回 `true` 都按 `MIHOMO_DENIED` 处理。
+  固定查询的授权与核验阶段用 `stage: "verification"` 标识。
+- **决定归属**：`{ chains }` 只保留实走链原序，限进程内映射。帧中缺少必要依据、同源冲突、过期或普通读取失败时为 `null`。当前选组或另一次测量不能补证。
+- **限制取证**：`timeoutMs` 取 0–2147483647 的整数，零则不读管道。超时或用 `verificationSignal` 单独取消取证时，结果为 `null`。
+
+从绑定原连接到独立入口返回依据或固定查询调用 `allow`，授权复核、身份解析、管道读取、解码和匹配共用一份预算。同步回调返回后再检查耗时。
+
+独立核验使用应用传入的剩余时限。固定查询还从取证预算中扣除 CONNECT 和 TLS 前的授权复核耗时。建隧道和握手的等待、`allow` 决策及发送前最后一次复核只计入固定查询的 5 秒总时限。
 
 ## 离线开发验证
 
-准备主线开发环境后，在仓库根运行 `bun run gate --plugin extensions/mihomo`。只复跑合成夹具可用 `node --test plugins/extensions/mihomo/test/mihomo.test.ts`。
+准备主线开发环境后，在仓库根运行 `bun run gate --plugin extensions/mihomo`。只复跑合成夹具可用 `node --test plugins/extensions/mihomo/test/*.test.ts`。
 
 用 Bun、pnpm 11.9.0 和 tar 运行 `node plugins/extensions/mihomo/test/mihomo.integration.ts`，核对同一个插件包的 JR 动作与 Node 入口。
 
@@ -109,8 +161,9 @@ const comparisons = frame.connections.map(row => {
 
 ## 时限与失败
 
-单次操作共限 5 秒，含身份解析或建隧道。管道每帧限 16 KiB 响应头、8 MiB 正文。不重试、不跟随重定向、不回退直连。
+除独立核验外，单次操作共限 5 秒，含身份解析或建隧道。管道每帧限 16 KiB 响应头、8 MiB 正文。不重试、不跟随重定向、不回退直连。
 
-Node 调用取消时抛出 `AbortError`。其他失败按 `code` 的 `MIHOMO_` 前缀和后缀区分：`UNSUPPORTED`（平台）、`DENIED`（权限）、`UNAVAILABLE`（身份或传输）、`TIMEOUT`（超时）、`TOO_LARGE`（超限）、`INVALID_RESPONSE`（参数或协议无效）。
+父 `signal` 取消时抛出 `AbortError`。其他失败看 `code`（前缀 `MIHOMO_`）：
+`UNSUPPORTED`（平台）、`DENIED`（权限）、`UNAVAILABLE`（身份或传输）、`TIMEOUT`（超时）、`TOO_LARGE`（超限）、`INVALID_RESPONSE`（参数或协议无效）。
 
 读取失败不能当作零流量。

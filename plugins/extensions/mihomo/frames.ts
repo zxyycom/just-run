@@ -1,7 +1,7 @@
 import { win32 } from "node:path";
 import { fail, isInvalidResponse } from "./pipe.ts";
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 

@@ -6,7 +6,8 @@ import http from "node:http";
 import https from "node:https";
 import { Socket } from "node:net";
 import { Duplex, PassThrough } from "node:stream";
-import { mock } from "node:test";
+import { mock, type TestContext } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 import tls from "node:tls";
 import { isDeepStrictEqual } from "node:util";
 
@@ -16,11 +17,23 @@ export function json(value: unknown, status = 200) {
     + Buffer.byteLength(body) + "\r\n\r\n" + body;
 }
 
+export function lab(t: TestContext) {
+  const io = offline(t.mock);
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(async () => {
+    Object.defineProperty(process, "platform", { value: platform });
+    await turn();
+    io.verify();
+  });
+  return io;
+}
+
 // 只替换身份进程和连接，保留 Node 的 HTTP 解析、分块、断流和取消。
 export function offline(tracker: typeof mock = mock) {
   const io = {
     identities: 0, holdIdentity: false, identityStdoutError: undefined as Error | undefined, identityKills: 0,
-    closed: 0, proxy: 200 as number | undefined, port: 1234,
+    closed: 0, proxy: 200 as number | undefined, port: 1234, holdTLS: false, authorized: true,
     requests: [] as string[], sockets: [] as Duplex[], tls: 0, unexpected: [] as string[],
     verify() {
       assert.deepEqual(io.unexpected, []);
@@ -108,7 +121,12 @@ export function offline(tracker: typeof mock = mock) {
     io.tls++;
     if (!tunnel || options.socket !== tunnel || options.servername !== "api.ipquery.io"
       || options.rejectUnauthorized !== true) block("TLS");
-    return stream("tls");
+    const socket = Object.assign(stream("tls"), {
+      encrypted: true, authorized: io.authorized, servername: options.servername,
+      localAddress: "127.0.0.1", localPort: 42000, remoteAddress: "127.0.0.1", remotePort: io.port,
+    });
+    if (!io.holdTLS) queueMicrotask(() => socket.emit("secureConnect"));
+    return socket;
   });
   return io;
 }

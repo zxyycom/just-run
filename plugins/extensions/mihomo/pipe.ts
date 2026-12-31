@@ -6,7 +6,7 @@ import { win32 } from "node:path";
 
 type Failure = "UNSUPPORTED" | "UNAVAILABLE" | "DENIED" | "TIMEOUT" | "TOO_LARGE" | "INVALID_RESPONSE";
 
-class MihomoError extends Error {
+export class MihomoError extends Error {
   readonly code: `MIHOMO_${Failure}`;
   constructor(reason: Failure) {
     const code = `MIHOMO_${reason}` as const;
@@ -36,27 +36,45 @@ function classify(error: unknown): never {
   fail("UNAVAILABLE");
 }
 
-export type Budget = { signal: AbortSignal; check(): void };
+export type Budget = { signal: AbortSignal; check(): void; recordDenial?: ((error: unknown) => void) | undefined };
+type ReadLimit = { deadline: number; verificationSignal: AbortSignal | undefined };
+
+export function checkCaller(signal: AbortSignal | undefined) {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+}
 
 // 调用方的取消原因和底层异常都不能穿过公开边界。同步解码也算入总时限。
-export async function bounded<T>(caller: AbortSignal | undefined, run: (budget: Budget) => Promise<T>) {
+export async function bounded<T>(caller: AbortSignal | undefined, run: (budget: Budget) => Promise<T>, limit?: ReadLimit) {
   if (caller !== undefined && !(caller instanceof AbortSignal)) fail();
   const stop = new AbortController();
-  const timeoutMs = 5000;
-  const deadline = performance.now() + timeoutMs;
+  const now = performance.now();
+  const timeoutMs = limit ? Math.max(1, Math.min(2147483647, Math.ceil(limit.deadline - now))) : 5000;
+  const deadline = limit?.deadline ?? now + timeoutMs;
   using cancel = caller && addAbortListener(caller, () => stop.abort());
+  const child = limit?.verificationSignal;
+  using cancelRead = child && addAbortListener(child, () => stop.abort());
   const timer = setTimeout(() => stop.abort(), timeoutMs);
+  let denied = false;
+  const recordDenial = limit && ((error: unknown) => {
+    if (error instanceof Error && "code" in error && typeof error.code === "string"
+      && ["MIHOMO_DENIED", "EACCES", "EPERM", "ERR_ACCESS_DENIED"].includes(error.code)) {
+      denied = true;
+      stop.abort();
+    }
+  });
   function check() {
-    if (caller?.aborted) throw new DOMException("Aborted", "AbortError");
-    if (stop.signal.aborted || performance.now() >= deadline) fail("TIMEOUT");
+    checkCaller(caller);
+    if (denied) fail("DENIED");
+    if (stop.signal.aborted || child?.aborted || performance.now() >= deadline) fail("TIMEOUT");
   }
   try {
     check();
     if (process.platform !== "win32") fail("UNSUPPORTED");
-    const result = await run({ signal: stop.signal, check });
+    const result = await run({ signal: stop.signal, check, recordDenial });
     check();
     return result;
   } catch (error) {
+    recordDenial?.(error);
     check();
     classify(error);
   } finally {
@@ -86,8 +104,8 @@ async function servicePipe({ signal, check }: Budget) {
     else output += chunk;
   });
   const code = await new Promise<number | null>(resolve => child.once("close", resolve));
-  check();
   if (failure) throw failure;
+  check();
   const sid = /^"[^"\r\n]*","(S-1-(?:[0-9]+-)+[0-9]+)"$/.exec(output.trim())?.[1];
   if (code !== 0 || !sid) fail("UNAVAILABLE");
   return "\\\\.\\pipe\\verge-mihomo-production-" + hash("sha256", sid);
@@ -139,6 +157,8 @@ type Get = (path: Endpoint, emptyOn?: readonly number[]) => Promise<unknown>;
 async function get(socketPath: string, path: Endpoint, budget: Budget, emptyOn?: readonly number[]) {
   budget.check();
   const request = http.request({ socketPath, path, method: "GET", signal: budget.signal, agent: false, maxHeaderSize: 16384 });
+  // 响应头到达后 reply 已兑现，正文断流可能只报告 ECONNRESET。取证仍须记住请求上的拒绝。
+  if (budget.recordDenial) request.on("error", budget.recordDenial);
   let response: http.IncomingMessage | undefined;
   try {
     response = await reply(request);
@@ -149,14 +169,17 @@ async function get(socketPath: string, path: Endpoint, budget: Budget, emptyOn?:
   } finally {
     response?.destroy();
     request.destroy();
+    if (budget.recordDenial) request.off("error", budget.recordDenial);
   }
 }
 
-export function withPipe<T>(signal: AbortSignal | undefined, run: (read: Get) => Promise<T>, cache?: { path?: string }) {
+export function withPipe<T>(
+  signal: AbortSignal | undefined, run: (read: Get) => Promise<T>, cache?: { path?: string }, limit?: ReadLimit,
+) {
   return bounded(signal, async budget => {
     const path = cache?.path ?? await servicePipe(budget);
     budget.check();
     if (cache) cache.path = path;
     return run((endpoint, emptyOn) => get(path, endpoint, budget, emptyOn));
-  });
+  }, limit);
 }

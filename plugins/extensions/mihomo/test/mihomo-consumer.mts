@@ -1,5 +1,8 @@
 import { connectionReader, mixedPort, readController, withProcessEvidence } from "@just-run/mihomo/observe.mjs";
-import { leafDelay, queryExit } from "@just-run/mihomo/measure.mjs";
+import {
+  leafDelay, queryExit, queryExitWithVerification, verifyConnection,
+  type ConnectionEvidence, type ExitVerification, type OriginalConnection, type VerificationOptions,
+} from "@just-run/mihomo/measure.mjs";
 
 const snapshot = await readController();
 const read = connectionReader();
@@ -24,3 +27,17 @@ if (snapshot.connections.uploadTotal !== 0 || id !== "FixtureID" || port !== 123
 const signal = new AbortController().signal;
 if (await leafDelay("leaf", "https://probe.example.org/", signal) !== 27) throw Error("unexpected delay");
 if (await queryExit(port, signal) !== "FixtureExit") throw Error("unexpected exit response");
+
+const checks: VerificationOptions = { timeoutMs: 6000, authorize: () => true };
+const original: OriginalConnection = {
+  socket: {
+    encrypted: true, authorized: true, servername: "unit.example", destroyed: false, readable: true, writable: true,
+    localAddress: "::1", localPort: 42001, remoteAddress: "::1", remotePort: port,
+  },
+  proxyPort: port, host: "unit.example", port: 8443, startedAt: Date.now(),
+};
+const evidence: ConnectionEvidence | null = await verifyConnection(original, signal, checks);
+if (evidence?.chains.join(",") !== "own,group") throw Error("unexpected attribution");
+
+const strict: ExitVerification = { ...checks, allow: proof => proof?.chains.join(",") === "exit,group" };
+if (await queryExitWithVerification(port, signal, strict) !== "FixtureExit") throw Error("unexpected verified response");

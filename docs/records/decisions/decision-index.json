@@ -124,6 +124,7 @@
       "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef",
       "261231-confirm-global-release-source-switches": "sha256:f0a7113449b7e3958d791d586724a889517c9d8e13177abdf416a18058085303",
       "261231-correlate-system-one-attempts-locally": "sha256:60a85e5b5aafe20cd09a6061acf36ad6d8188d1137b49075d2f65f5442625357",
+      "261231-distribute-public-node-modules": "sha256:5e4fecfb4956ed3804d18667b2d0e9f96cef171f40a4c1586741bf2ed58f92b6",
       "261231-measure-system-one-expanded-inputs": "sha256:7620562ebbcbfe0b95216e3bdfe0e6d2eea19980890de377cfe53641e238852e",
       "261231-resume-hosted-batch-events": "sha256:bcec73ffac1b8dd0b779af16164b50472c4307a5a5d86ad2ec4411edad2f3462",
       "261231-separate-mihomo-process-evidence-from-attribution": "sha256:1f42660dbf3e07f0a48b605306edcb2d8f98afc10e93e5701923f13ccd8dd7c9",
@@ -2182,6 +2183,23 @@
       "tags": [
         "plugins",
         "system-one"
+      ],
+      "relations": []
+    },
+    "261231-distribute-public-node-modules": {
+      "name": "distribute-public-node-modules",
+      "sourcePath": "261231-distribute-public-node-modules.md",
+      "title": "按下游需求持续分发 JR 公开 Node 模块",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-31T11:26:16Z",
+      "purpose": "让下游按项目锁恢复已选模块、类型和资源，不必构建 JR 或保存制品副本",
+      "background": "公开导出和通用制包解决了如何调用和构建，不能让另一个项目在换机时直接取得同一份包",
+      "decision": "JR 云端构建并持续分发选定的公开 Node 包，首批为 Settings、Object Store 的 access 和 Metrics，消费方按来源、版本和摘要锁定",
+      "tags": [
+        "just-run",
+        "node",
+        "project-delivery"
       ],
       "relations": []
     },

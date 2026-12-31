@@ -31,8 +31,8 @@ exports:
       commands:
         benchmarks [benchmark] [model]:
           call: $benchmarks
-          description: 列出评测、查看汇总或按型号查看分项和计分口径
-          docs: ./README.md#用本机快照补充窗口价格和评测
+          description: 查评测列表、汇总、分项和口径。本机 AA 快照可设 aaSnapshot 或 SYSTEM_ONE_AA_SNAPSHOT。更新见随版 docs/snapshots.md
+          docs: ./README.md#选模型和协议
           examples:
             - {}
         metrics:
@@ -54,7 +54,7 @@ exports:
             context: {type: integer, description: 按 SYSTEM_ONE_MODELS_SNAPSHOT 筛选窗口下限（token），未知窗口不匹配}
             native: {type: boolean, description: 只看原生实现；定位目标用 --input 指定}
             refresh: {type: boolean, description: 调用独立的 refresh 绑定并附上动作结果}
-          description: 查询本地适配能力，不验证账户权限；--refresh 另调用受信设置中的刷新动作
+          description: 查询本地适配能力，不验证账户权限；--refresh 另调用受信设置中的刷新动作。可用 modelsSnapshot 指定本机参数快照，更新见随版 docs/snapshots.md
           docs: ./README.md#选模型和协议
           examples:
             - {}

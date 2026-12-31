@@ -2,7 +2,8 @@
 
 从 Node 源码按地址提交普通请求、读取整批回执，用 `@just-run/remote`。它不读取实例配置，也不启动服务。
 
-`openRemote` 返回的 `health.batchEvents` 表示服务能力。要[续读批次事件](../docs/requests/batches.md#续读批次事件)，用 `@just-run/service/client` 的 `openClient`。
+`openRemote` 返回的 `health.batchEvents` 表示服务能力。
+用 Node [续读批次事件](../docs/requests/batches.md#续读批次事件)时，先[另备 Service 源码包](../../../docs/development/setup.md#单独消费源码入口)，从 `@just-run/service/client` 导入 `openClient`，用 `await openClient({connect, tokenEnv})` 连接。
 
 要在应用中用 `call` 取业务值或按实例名连接，用 [Runtime](../../runtime/README.md#连接服务)。从 JR 请求中提交或查询，用 [Service 客户端动作](../docs/requests/actions.md)。
 

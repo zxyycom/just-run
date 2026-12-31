@@ -185,7 +185,7 @@ global-jr batch status --config .local/service.yaml B
 
 ### 程序入口
 
-Node 用 `@just-run/service/client` 的 `await openClient({connect, tokenEnv})`。
+仅有完整制品时用上文 CLI 或下表 HTTP。`openClient` 需另备 Node 源码入口 `@just-run/service/client`。
 
 | [客户端](../../client.ts)和[宿主](../../host/host.ts) | HTTP GET |
 | --- | --- |

@@ -15,7 +15,7 @@ system-one examples locate | system-one -
 
 ## 选模型和协议
 
-只查一项能力或比较评测时，用 `models` 和 `benchmarks`。已有材料和题目时，直接[按整份请求匹配](#按整份请求匹配)。
+只查一项能力或比较评测时，用 `models` 和 `benchmarks`。查询快照时，[设置取值](docs/settings.md#受信本机设置)可能执行动作。已有材料和题目时，直接[按整份请求匹配](#按整份请求匹配)。
 
 ```powershell
 system-one models --format vercel
@@ -32,17 +32,10 @@ system-one benchmarks
 
 ### 用本机快照补充窗口、价格和评测
 
-默认不需要快照。没有参数记录时，`gateways` 中对应协议的值为 `null`，`match` 仍返回路线，`contextTokens` 为 `null`。此时指定 `--context` 或 `filter.context` 会排除该路线。
+两类快照都可省略。缺参数时，`gateways` 中对应协议为 `null`，`match` 仍可返回路线，但 `contextTokens: null` 不能通过 `filter.context`。
+未配置 AA 时，`benchmarks` 列表为空，`aaDecisionIndex` 为 `null`。
 
-要按窗口筛选，将 `SYSTEM_ONE_MODELS_SNAPSHOT` 设为受信本机 JSON 文件的绝对路径。试用时指向[合成快照](examples/model-snapshot.json)，其中的数值只用于演示。
-
-运行 `system-one models baseten/bison-1 --context 38`，应只剩 `openrouter`，输入价为 `null`。不加筛选时，两条路线都显示，`vercel` 的显式零价保留。
-
-- `contextTokens` 是正整数；`inputUsdPerMillionTokens` 是每百万输入 token 的美元价，须为非负有限数。字段省略或填 `null` 均表示未知。快照不能增加型号、协议或改变题型能力。
-- `models` 先按本地能力和协议筛选。有候选时，型号详情和带 `--context` 的列表才读取参数快照。`match` 读取快照以显示窗口。读取时路径、JSON 或参数无效会报错。
-- 评测另用 `SYSTEM_ONE_AA_SNAPSHOT` 指定受信 AA 快照的绝对路径，见[合成样本](examples/benchmark.json)。未配置时，`benchmarks` 列表为空，`aaDecisionIndex` 为 `null`。
-
-两类快照都不会自动下载。自己的快照放在项目和分发包之外。
+按[离线快照指南](docs/snapshots.md)用合成样本试读，再从获准资料整理本机 JSON，分别切换或回退模型参数和 AA 评测。
 
 ## 按整份请求匹配
 

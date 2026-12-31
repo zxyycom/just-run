@@ -61,9 +61,17 @@ refresh: update
 | `metricsDb` | `SYSTEM_ONE_METRICS_DB` | SQLite 统计库绝对路径 |
 | `metricsDisabled` | `SYSTEM_ONE_METRICS_DISABLED` | 字符串 `1` 暂停统计，其他值不暂停 |
 
-同层显式字段优先于 `settings.jr/*.yaml` 的结果。一份请求可提供多个字段，例如 `models baseten/bison-1 --refresh` 先读 `modelsSnapshot` 再选 `refresh`：
+只换 `JR_HOME` 不能隔离用户设置。[试读快照](snapshots.md)时，请同时隔离两层：
 
-- `load: first`（默认）在本次操作内复用首次成功的结果，两次读取只执行一遍请求。
+- 用户：`~/.config/jr/settings/@just-run/system-one/settings.yaml`。
+- 全局：`$JR_HOME/settings/@just-run/system-one/settings.yaml`。
+
+快照环境变量设为空字符串会遮住下层路径，插件按未配置处理。移除变量才会重新采用设置文件的值。
+
+同层显式字段优先于 `settings.jr/*.yaml` 的结果。一份请求可提供多个字段。
+例如 `models baseten/bison-1` 先读 `modelsSnapshot`，再读 `aaSnapshot`。加 `--refresh` 时，查询成功后另读 `refresh`。
+
+- `load: first`（默认）在本次操作内复用首次成功的结果，分步读取只执行一遍请求。
 - `load: each` 在每次需要时重新执行。
 
 `run` 只在读取附件时需要 `mediaRoot`，尝试发送后才选择统计目标。停记或指定 `onAttempt` 时跳过 `metricsDb`；显式查询 `metrics` 仍会读取统计库路径。
@@ -74,3 +82,5 @@ refresh: update
 global-jr settings set system-one mediaRoot /absolute/media --scope user --in .
 global-jr settings explain system-one --in .
 ```
+
+`explain` 不执行取值动作。有 `requests` 时，`values` 和 `sources` 只是暂定结果。快照是否可用还须用对应查询命令验证。

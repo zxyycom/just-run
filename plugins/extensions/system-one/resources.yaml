@@ -1,5 +1,6 @@
 README.md: ./README.md
 docs/settings.md: ./docs/settings.md
+docs/snapshots.md: ./docs/snapshots.md
 resources: ./resources
 examples/benchmark.json: ./examples/benchmark.json
 examples/model-snapshot.json: ./examples/model-snapshot.json

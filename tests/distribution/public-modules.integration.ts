@@ -77,8 +77,7 @@ async function install(dir: string, env: NodeJS.ProcessEnv, items: typeof packag
     assert.equal(hash("sha256", readFileSync(target)), digest, file + " 取件摘要不符");
     return [name, "file:./vendor/" + file];
   }));
-  const project = items.length === 1 ? { private: true } : example;
-  const declaration = JSON.stringify({ ...project, dependencies });
+  const declaration = JSON.stringify({ ...example, dependencies });
   const manifest = join(dir, "package.json"), lockfile = join(dir, "pnpm-lock.yaml");
   writeFileSync(manifest, declaration);
   if (lock !== undefined) writeFileSync(lockfile, lock);
@@ -96,7 +95,7 @@ function checkImports(dir: string, items: typeof packages) {
     const root = realpathSync(join(dir, "node_modules", name));
     assert(root.startsWith(join(dir, "node_modules") + sep), name + " 解析到了项目外");
     assert.deepEqual(JSON.parse(readFileSync(join(root, "package.json"), "utf8")), manifest, name);
-    const url = node(dir, "--input-type=module", "-e", `
+    const url = node(dir, "--permission", "--allow-fs-read=" + dir, "--input-type=module", "-e", `
       const name = process.argv[1];
       await import(name);
       if (name === "@just-run/settings") {
@@ -110,44 +109,53 @@ function checkImports(dir: string, items: typeof packages) {
   }
 }
 
-// 单装不借用另两个包，尤其 Access 不能靠已安装的 Settings 才能加载。
-{
-  using lab = mkdtempDisposableSync(join(scratch, "jr-single-"));
-  const env = installEnvironment(lab.path);
-  for (const item of packages) {
-    const app = join(lab.path, item.id);
-    await install(app, env, [item]);
-    checkImports(app, [item]);
-  }
-}
-
 // 错误调用只编译，不进入用户示例或部署目录。声明退化成 any 会留下未使用的预期错误。
-const typeChecks = `
+const typeChecks: Record<string, string> = {
+  settings: `
 import { createSettings } from "@just-run/settings";
 import { createSettings as explicit } from "@just-run/settings/explicit";
 import { createSettings as layers } from "@just-run/settings/layers";
 import { validateSettingsDeclaration } from "@just-run/settings/schema";
-import { identify } from "@just-run/object-store-access";
-import { writeMetrics } from "@just-run/metrics";
 // @ts-expect-error cwd 需要路径
 createSettings({ id: "image-demo", fields: { prefix: "inbox" } }, { cwd: 42 });
+`,
+  "object-store-access": `
+import { identify } from "@just-run/object-store-access";
 // @ts-expect-error identify 接收原件字节
 identify("pixel.png");
+`,
+  metrics: `
+import { writeMetrics } from "@just-run/metrics";
 // @ts-expect-error 等锁预算以数字毫秒给出
 writeMetrics({ file: "demo.sqlite", timeoutMs: "1" }, () => {});
-`;
+`,
+};
+
+function compile(app: string, items: typeof packages) {
+  copyFileSync(join(source, "tsconfig.json"), join(app, "tsconfig.json"));
+  writeFileSync(join(app, "negative.mts"), items.map(item => typeChecks[item.id]).join("\n"));
+  const inputs = node(app, "node_modules/typescript/bin/tsc", "--listFiles").split(/\r?\n/);
+  assert(inputs.includes(join(app, "negative.mts")) && inputs.every(path => realpathSync(path).startsWith(app + sep)));
+  for (const { name, types } of items) {
+    assert(inputs.includes(realpathSync(join(app, "node_modules", name, types))), name + " 未使用原包声明");
+  }
+}
 
 async function build(deploy: string, saved?: string) {
   using lab = mkdtempDisposableSync(join(scratch, "jr-build-"));
   const env = installEnvironment(lab.path);
   const app = join(lab.path, "consumer");
   const lock = await install(app, env, packages, { lock: saved });
-  for (const file of ["tsconfig.json", "main.mts", "confirm.mts"]) copyFileSync(join(source, file), join(app, file));
-  writeFileSync(join(app, "negative.mts"), typeChecks);
-  const inputs = node(app, "node_modules/typescript/bin/tsc", "--listFiles").split(/\r?\n/);
-  assert(inputs.includes(join(app, "negative.mts")) && inputs.every(path => realpathSync(path).startsWith(app + sep)));
-  for (const { name, types } of packages) {
-    assert(inputs.includes(realpathSync(join(app, "node_modules", name, types))), name + " 未使用原包声明");
+  for (const file of ["main.mts", "confirm.mts"]) copyFileSync(join(source, file), join(app, file));
+  compile(app, packages);
+  // 单装只复用首次安装的工具链缓存，不共享项目或 node_modules，避免声明误引另一个包。
+  if (saved === undefined) {
+    for (const item of packages) {
+      const single = join(lab.path, item.id);
+      await install(single, env, [item]);
+      compile(single, [item]);
+      checkImports(single, [item]);
+    }
   }
   const prod = join(lab.path, "production");
   await install(prod, env, packages, { lock, prod: true });
@@ -164,12 +172,16 @@ async function consume(saved?: string) {
   // 此时项目、vendor、编译器、包存储和构建机 HOME 均已移除。另起进程从不同工作目录运行。
   for (const name of Object.keys(example.devDependencies)) assert(!existsSync(join(deploy, "node_modules", name)));
   checkImports(deploy, packages);
-  const result = JSON.parse(node(host.path, join(deploy, "dist/main.mjs")));
+  const cwd = join(host.path, "work");
+  mkdirSync(cwd);
+  // Settings 需要逐级 lstat 临时目录的祖先。主示例原样运行，不为此授权整个祖先目录。
+  const result = JSON.parse(node(cwd, join(deploy, "dist/main.mjs")));
   assert.deepEqual(result, {
     image: { sha256: "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460", size: 68, mediaType: "image/png" },
     bucket: "demo-images", prefix: "previews", source: "directory", rows: [{ prefix: "previews", bytes: 68 }],
   });
-  const confirm = () => node(host.path, join(deploy, "dist/confirm.mjs"));
+  const confirm = () => node(cwd, "--permission", "--allow-fs-read=" + deploy, "--allow-fs-read=" + cwd,
+    "--allow-fs-write=" + cwd, join(deploy, "dist/confirm.mjs"));
   assert.deepEqual(JSON.parse(confirm()), { confirmed: 1, links: 1 });
   if (saved !== undefined) {
     const sql = join(deploy, "node_modules/@just-run/object-store-access/index/hit.sql");

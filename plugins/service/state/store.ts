@@ -109,6 +109,7 @@ async function recover(directory: string, names: string[], value: Record<string,
     throw new Error("增量检查点格式错误");
   }
   let last = prepareSnapshot(data);
+  if (value.format !== last.format + 1) throw new Error("检查点版本与批次事件窗口不符");
   if (checksum !== last.checksum) throw new Error("检查点摘要错误");
   const name = unique(names, jrJournal);
   const head = readHead(directory, name);
@@ -146,7 +147,7 @@ async function recover(directory: string, names: string[], value: Record<string,
   }
   return {
     journal: { ...head, path, stamp, last } satisfies Journal,
-    saved: { format: 1, data: restored, checksum: last.checksum },
+    saved: { format: last.format, data: restored, checksum: last.checksum },
   };
 }
 
@@ -199,9 +200,11 @@ export async function openStore(file: string, { checkpointEvery = 128 } = {}) {
     if (content !== undefined) {
       stamp = await lstat(path, { bigint: true });
       saved = JSON.parse(content);
-      if (object(saved) && (saved.format === 1 || saved.format === 2) && object(saved.data)) {
+      if (object(saved) && (saved.format === 1 || saved.format === 2 || saved.format === 3 || saved.format === 4) && object(saved.data)) {
+        const checkpoint = saved.format === 2 || saved.format === 4;
+        if (!checkpoint && "jrJournal" in saved) throw new IncompatibleJournal("完整快照不能带有增量检查点标识");
         const names = await files(directory);
-        const recovered = saved.format === 2 ? await recover(directory, names, saved) : undefined;
+        const recovered = checkpoint ? await recover(directory, names, saved) : undefined;
         journal = recovered?.journal;
         const scheduled = admissionVersion(saved.data) !== undefined;
         for (const name of names) {
@@ -266,10 +269,17 @@ export async function openStore(file: string, { checkpointEvery = 128 } = {}) {
     await writeFile(target, "", fresh);
     try {
       const active = { ...head, path: target, stamp: await lstat(target, { bigint: true }), last: next };
-      const content = '{"format":2,"jrJournal":"' + id + '","data":' + next.rows.join("") + ',"checksum":"' + next.checksum + '"}';
+      const content = '{"format":' + (next.format + 1) + ',"jrJournal":"' + id + '","data":' + next.rows.join("")
+        + ',"checksum":"' + next.checksum + '"}';
       await publish(content, active);
     } catch (cause) {
-      await unlink(target).catch(() => {});
+      // 改名或硬链接可能已经生效才报错。换代时留给重开按主文件辨认已发布或暂存的空增量。
+      // 首次创建只有明确冲突或主文件仍不存在时才撤销，避免留下无主增量。
+      if (!stamp) {
+        const unused = object(cause) && cause.code === "EEXIST"
+          || await lstat(path).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT");
+        if (unused) await unlink(target).catch(() => {});
+      }
       throw cause;
     }
   }
@@ -304,7 +314,9 @@ export async function openStore(file: string, { checkpointEvery = 128 } = {}) {
   function saveSnapshot(next: Snapshot, { checkpoint: full = false } = {}) {
     return enqueue(async () => {
       if (full || checkpointEvery === 1) return publish(complete(next));
-      const updated = journal && journal.count + 1 < checkpointEvery ? await append(journal, next) : undefined;
+      // 首次写入批次事件必须换代；旧宿主不能在旧检查点上追读、再丢掉新窗口。
+      const updated = journal && journal.last.format === next.format && journal.count + 1 < checkpointEvery
+        ? await append(journal, next) : undefined;
       if (updated) journal = updated;
       else await checkpoint(next);
     }, true);

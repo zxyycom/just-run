@@ -108,6 +108,8 @@ try {
     { code: 1, stdout: "", stderr: /offset 分页参数无效/ });
   await assert.rejects(cli("batch", "list", "0", "101", "--config", "service.json", "--start"),
     { code: 1, stdout: "", stderr: /limit 分页参数无效/ });
+  await assert.rejects(cli("batch", "events", "bad", "--config", "service.json", "--start"),
+    { code: 1, stdout: "", stderr: /游标/ });
   await assert.rejects(cli("batch", "status", "bad/id", "--config", "service.json", "--start"),
     { code: 1, stdout: "", stderr: /提交号/ });
   await assert.rejects(cli("execution", "control", "pause-1", "pause", "x", "x", "--config", "service.json", "--start"),
@@ -219,6 +221,9 @@ try {
   assert.partialDeepStrictEqual(done, { id: "one", status: "done", items: [{ version: "1", result: 5 }] });
   assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "一次本地、一次托管，重传不能多执行");
   const plan = { run: { $count: "later" } };
+  const tail = await cli("batch", "events", ...flags);
+  assert(object(tail) && typeof tail.cursor === "string");
+  assert.deepEqual(await cli("batch", "list", "--at", tail.cursor, ...flags), await client.list());
   const held = await client.submitHeld("later", plan);
   assert(typeof held.submissionId === "string");
   assert.partialDeepStrictEqual(held, { status: "paused", activation: { status: "held" } });
@@ -237,12 +242,17 @@ try {
   await assert.rejects(manager.manage("reorder", change), { statusCode: 409 });
   await manager.control("other", "stop");
   await manager.control("other", "cleanup");
+  const begin = await cli("batch", "events", tail.cursor, "--limit", "1", ...flags);
+  assert(object(begin) && typeof begin.cursor === "string" && typeof begin.until === "string");
+  assert.deepEqual(begin.items, (await client.batchEvents({ after: tail.cursor })).items.slice(0, 1));
+  assert.notEqual(begin.cursor, begin.until);
   assert.deepEqual(await cli("service", "shutdown", ...local), { closed: true });
 
   await rename(file("state.json"), file("moved.json"));
   const fresh = await start();
   assert(object(fresh) && typeof fresh.instance === "string" && fresh.instance !== a.instance);
   await assert.rejects((await startup()).query("one"), { statusCode: 404 });
+  await assert.rejects(cli("batch", "events", begin.cursor, ...flags), { code: 1, stdout: "", stderr: /410.*重新取尾/ });
   await (await startup()).shutdown();
   config.state = "moved.json";
   await save();
@@ -256,6 +266,15 @@ try {
   assert.partialDeepStrictEqual(completed, { status: "done", items: [{ result: 105 }] });
   assert.deepEqual(await restored.manage("activate", activation), completed);
   assert.deepEqual(await restored.submitHeld("later", plan), completed);
+  const rest = await cli("batch", "events", begin.cursor, "--until", begin.until, ...flags);
+  assert(object(rest) && rest.cursor === begin.until);
+  const events = await restored.batchEvents({ after: tail.cursor });
+  assert.deepEqual(rest.items, events.items.slice(1, 4));
+  assert.deepEqual(events.items.map(row => [row.kind, row.submissionId]), [
+    ["accepted", held.submissionId], ["accepted", other.submissionId], ["settled", other.submissionId],
+    ["removed", other.submissionId], ["activated", held.submissionId], ["settled", held.submissionId],
+  ]);
+  console.log("批次事件按原状态跨进程续页，异源游标拒绝，重放无重复通过");
   assert.partialDeepStrictEqual(await restored.query("one"),
     { id: "one", status: "done", items: [{ id: "default", version: "1", result: 5 }] });
   await restored.submit("two", request);

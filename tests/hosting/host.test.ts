@@ -66,9 +66,12 @@ test("宿主独占状态；公开槽位可查，批中存在未绑定动作时�
     await duplicate?.close();
   }
   assert.deepEqual(await host.slots(), { job: ["/from"], echo: [] });
+  const before = await host.batchEventTail();
+  await assert.rejects(host.submit("a".repeat(129), { run: { $job: "b" } }), { statusCode: 400 });
   await assert.rejects(host.submit("bad", { tasks: [
     { id: "a", run: { $job: "a" } }, { id: "b", run: { $absent: "b" } },
   ] }), { statusCode: 400 });
+  assert.deepEqual(await host.batchEventTail(), before);
   assert.equal((await host.list(0, 1)).total, 0);
   await close();
   assert.equal(await history(), "");
@@ -78,6 +81,7 @@ test("观察者失败不影响并发同号接管，换内容不能覆盖或再�
   const { open, history } = await jobs(t);
   const host = await open();
   const events: string[] = [];
+  const { cursor: after } = await host.batchEventTail();
   host.subscribe(({ kind }) => { events.push(kind); throw new Error("模拟观察者失败"); });
   const request = { run: { $job: "same" } };
   const [a, b] = await Promise.all([host.submit("old", request), host.submit("old", request)]);
@@ -86,6 +90,8 @@ test("观察者失败不影响并发同号接管，换内容不能覆盖或再�
   await assert.rejects(host.submit("old", { run: { $job: "x" } }), { statusCode: 409 });
   await wait(host, "old");
   assert(events.includes("submit"));
+  assert.deepEqual((await host.batchEvents({ after })).items.map(row => [row.kind, row.submissionId]),
+    [["accepted", a.submissionId], ["settled", a.submissionId]], "通知和诊断日志失败不影响续查");
   assert.equal(await history(), "发same;");
 });
 
@@ -166,9 +172,12 @@ test("切版重启后续查、排队和重跑仍走原版本；新单改用新�
   const old = await wait(host, "old");
   assert.deepEqual(old.items.map(i => "result" in i && i.result), ["原单17", "v1:b"]);
   assert.equal(await history(), "发a;查17;发b;");
+  const { cursor: after } = await host.batchEventTail();
   const repeat = await host.control("old", "rerun", "b");
   assert.notEqual(repeat.id, "old");
   await wait(host, repeat.id);
+  assert.deepEqual((await host.batchEvents({ after })).items.map(row => [row.kind, row.submissionId]),
+    [["accepted", repeat.submissionId], ["settled", repeat.submissionId]]);
   assert.equal(await history(), "发a;查17;发b;发b;");
   await host.manage("unload", { name: "job" });
   await assert.rejects(host.submit("off", { run: { $job: "x" } }), { statusCode: 400 });
@@ -187,7 +196,9 @@ test("共享调用尚有借用者时不能清理；显式重跑绕过根调用�
   const fresh = await host.control("owner", "rerun");
   const repeated = await wait(host, fresh.id);
   assert.deepEqual(repeated.items.map(i => "result" in i && i.result), [2], "显式重跑不应命中根调用缓存");
+  const before = await host.batchEventTail();
   await assert.rejects(host.control("owner", "cleanup"), { statusCode: 409 });
+  assert.deepEqual(await host.batchEventTail(), before, "清理被拒不能留下移除事件");
   await host.manage("cleanup", { id: "borrower" });
   const held = await host.submitHeld("borrower", echo);
   assert.equal(held.items[0].progress, undefined, "清理后同名新位置不能继承已确认的旧进度");

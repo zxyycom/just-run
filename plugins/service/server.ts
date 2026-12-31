@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { createBlobs, MissingBlob } from "./state/blobs.ts";
 import { endpoint, localCredentials, tokenFrom } from "./client.ts";
 import { executionControl, validId } from "./host/control.ts";
+import { batchEvents } from "@just-run/remote/protocol";
 import { queueVersion } from "./host/queue.ts";
 import { idleGuard, openHost, readHostConfig } from "./host/host.ts";
 import { idleTimeout } from "./instances.ts";
@@ -188,7 +189,7 @@ export async function serve(configPath: string, launch?: Launch) {
     const host = await ready.promise;
     const requireAdmin = () => { if (!admin) fail(403, "需要管理权限"); };
 
-    if (health) return { service: "just-run", version: 1, executionControl, queueVersion, instance, admin,
+    if (health) return { service: "just-run", version: 1, executionControl, queueVersion, batchEvents, instance, admin,
       ...(admin && local && launch?.entry && { host: { entry: launch.entry, version: launch.version, name: launch.name, pid: process.pid } }),
       ...(admin && idle && { idle: { ...idle.inspect(), ...(retiring && { reason: retirementFailed ? "failed" : "idle" }) } }) };
     const action = /^\/manage\/([a-z][a-z0-9-]*)$/.exec(path);
@@ -209,7 +210,20 @@ export async function serve(configPath: string, launch?: Launch) {
     }
     if (method === "GET" && path === "/jobs") {
       const params = new URL(req.url!, url).searchParams;
-      return await host.list(page(params, "offset", 0, 0, Number.MAX_SAFE_INTEGER), page(params, "limit", 50, 1, 100));
+      if (params.getAll("at").length > 1) fail(400, "at 只能指定一次");
+      return host.list(page(params, "offset", 0, 0, Number.MAX_SAFE_INTEGER), page(params, "limit", 50, 1, 100),
+        params.get("at") ?? undefined);
+    }
+    if (method === "GET" && path === "/batch-events") {
+      const params = new URL(req.url!, url).searchParams;
+      if (!params.size) return host.batchEventTail();
+      for (const key of params.keys()) {
+        if (!["after", "until", "limit"].includes(key) || params.getAll(key).length !== 1) {
+          fail(400, "批次事件查询只接受各一个 after、until 和 limit");
+        }
+      }
+      return host.batchEvents({ after: params.get("after") ?? fail(400, "批次事件续读需要 after"),
+        until: params.get("until") ?? undefined, limit: page(params, "limit", 50, 1, 100) });
     }
     if (method === "POST" && path === "/executions/query") {
       const input = await body(req);
@@ -292,7 +306,7 @@ export async function serve(configPath: string, launch?: Launch) {
     res.setHeader("Cache-Control", "no-store");
     res.on("finish", () => {
       // 仅记录固定类别和状态，不写路径、请求体、凭据、插件异常或返回值。
-      const category = /^\/(health|slots|jobs|controls|executions|manage|shutdown|blobs)(?:\/|\?|$)/.exec(req.url ?? "")?.[1] ?? "other";
+      const category = /^\/(health|slots|jobs|batch-events|controls|executions|manage|shutdown|blobs)(?:\/|\?|$)/.exec(req.url ?? "")?.[1] ?? "other";
       const line = JSON.stringify({ at: new Date(), category, method: req.method, status: res.statusCode }) + "\n";
       console.error(line.trimEnd());
       if (log) void appendFile(log, line, { mode: 0o600 }).catch(() => console.error("Just Run：写入访问日志失败"));

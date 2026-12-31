@@ -5,6 +5,7 @@ import {
   type Connection, type ExecutionControl,
 } from "./client.ts";
 import { readControl, readSelection } from "./host/control.ts";
+import { checkEventQuery, eventSequence } from "./host/batch-events.ts";
 import { configureInstance, connectInstance } from "./instances.ts";
 import { checkName, object } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/document";
@@ -127,10 +128,21 @@ function page(name: string, value: string | undefined, min: number, max: number)
   return n;
 }
 
-export const list = command<Target & { offset?: string; limit?: string }>(async ({ offset, limit, ...options }) => {
+export const list = command<Target & { offset?: string; limit?: string; at?: string }>(async ({ offset, limit, at, ...options }) => {
   const from = page("offset", offset, 0, Number.MAX_SAFE_INTEGER);
   const size = page("limit", limit, 1, 100);
-  return (await connect(options)).list(from, size);
+  if (at !== undefined && eventSequence(at) === undefined) throw new Error("at 需要批次事件游标");
+  return (await connect(options)).list(from, size, at);
+});
+
+type EventPage = Target & { after?: string; until?: string; limit?: string };
+export const events = command<EventPage>(async ({ after, until, limit, ...options }) => {
+  if (after === undefined) {
+    if (until !== undefined || limit !== undefined) throw new Error("指定 --until 或 --limit 时需要上次的 after 游标");
+    return (await connect(options)).batchEventTail();
+  }
+  const query = checkEventQuery({ after, until, limit: page("limit", limit, 1, 100) });
+  return (await connect(options)).batchEvents(query);
 });
 
 export const fetch = command<Target & { digest: string; path: string }>(async ({ digest, path, ...options }) => {

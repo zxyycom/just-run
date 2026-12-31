@@ -306,6 +306,7 @@ test("旧状态须启用；保存失败不外发，恢复最后有效快照仍�
 test("保存后派发前关闭；原号只接续一次，新订阅不补旧单，清理不清水位", { timeout: 10000 }, async t => {
   const f = await fixture(t, immediate);
   let host = await f.open(change);
+  const { cursor: after } = await host.batchEventTail();
   const closed = Promise.withResolvers<void>();
   host.subscribe(({ kind }) => {
     if (kind === "event") f.close().then(closed.resolve, closed.reject);
@@ -331,6 +332,11 @@ test("保存后派发前关闭；原号只接续一次，新订阅不补旧单�
   assert.deepEqual(rows.map(row => row.trigger?.name).sort(), ["new", "update"]);
   assert(rows.every(row => row.id !== id));
   assert.deepEqual((await f.calls()).sort(), [1, 2, "new"]);
+  const { items } = await host.batchEvents({ after });
+  assert.deepEqual(items.filter(row => row.id === id).map(row => row.kind), ["accepted", "settled", "removed"]);
+  // 同一次上报触发两批。两次接管都须在第一项派发前提交，结算顺序由实际返回决定。
+  assert.deepEqual(items.slice(3, 5).map(row => [row.kind, row.submissionId]), rows.map(row => ["accepted", row.submissionId]));
+  assert.deepEqual(items.slice(5).map(row => [row.kind, row.id]).sort(), rows.map(row => ["settled", row.id]).sort());
 });
 
 test("已外发但无续查入口，重启与旧事件不能让同一轮再次外发", async t => {
@@ -341,6 +347,7 @@ test("已外发但无续查入口，重启与旧事件不能让同一轮再次�
       request: {run: {$uncertain: $trigger.round}}
   `, { uncertain: "./actions.mjs#uncertain" });
   let host = await f.open({ update: grant("send", ["uncertain"], "changed") });
+  const { cursor: after } = await host.batchEventTail();
   await host.manage("event", event);
   const [first] = await wait(host, 1, ([row]) => row.status === "unconfirmed");
   await f.close();
@@ -349,4 +356,5 @@ test("已外发但无续查入口，重启与旧事件不能让同一轮再次�
   const [restored] = await wait(host, 1, ([row]) => row.status === "unconfirmed");
   assert.equal(restored.id, first.id);
   assert.deepEqual(await f.calls(), [1]);
+  assert.deepEqual((await host.batchEvents({ after })).items.map(row => row.kind), ["accepted"], "受理不明不是整批结算");
 });

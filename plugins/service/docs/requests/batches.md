@@ -3,6 +3,7 @@
 用 `global-jr batch` 把整批请求交给服务。服务保存后返回回执，客户端退出不取消工作。**提交中断先连回原服务[查原号](#根据回执继续)，勿换号重投。**
 
 - **已有服务**：[确认连接](#准备与连接)，选择[普通提交](#提交新批次)或[等管理员放行](#待激活)。
+- **另一个进程提交了什么**：[续读批次事件](#续读批次事件)。
 - **想在本机试跑**：在受信单用户环境[启动计数服务、提交两项并核对结果](../../examples/count.md)。
 - **从项目调用**：用[客户端动作](actions.md)取得回执，或[将原命令绑定到实例](../../../../docs/composition/invocation.md#将原命令绑定到实例)。
 
@@ -147,3 +148,52 @@ global-jr batch status --config .local/service.yaml B
 - `rerun trial second` 为已结算的工作创建新批次和根调用，子调用仍可按键复用。须确认允许再次外发，且原绑定可用、授权有效。[未激活的计划](#待激活)不能重跑。
 
 整批重跑保留前置关系。单项重跑只接受没有前置项的任务；有前置项时，即使它们都已成功，也须[选齐前置一起重跑](executions.md#一次选择多项执行)或重跑整批。可用[本机计数计划](../../examples/count.md#核对重跑范围)对照重跑范围。重跑后按新号查询，原回执不变。
+
+## 续读批次事件
+
+乙要跟踪甲的提交，须在**断线前建立起点**。普通用户或管理员[连接原服务](#准备与连接)，核对 `health.batchEvents: 1`。受限上报方无权读取。旧服务须在清理前核对回执或由甲另存依据。
+
+服务按提交顺序保留最近 **512 条**事件。清理后身份仍可见，提交号勿含秘密。字段为序号 `sequence`、游标 `cursor`、`id`、`submissionId` 和种类 `kind`：
+
+- `accepted` 新接管（含待激活、触发和重跑），`activated` 首次放行待激活批次。
+- `settled` 全部项已结算（含失败、取消），`removed` 已清理回执。进度、暂停和改序另查现状。
+
+### 首次核对或重建现状
+
+沿用原连接选项，在 `global-jr batch` 后依次执行：
+
+1. `events` 取尾游标 `cursor`，记为 `$start`。
+2. `list 0 50 --at $start` 核对接管身份。各页沿用同一游标，偏移量每次加 50。跨页应有 `total` 个不同的 `id`。
+3. 列完用 `events $start` 补读至本轮上界。**完成前不能把尾游标当作已同步位置。**
+
+`--at` 只核对批次集合。遇 409（有增删）、提交号重复、总数不符或游标失效，丢弃基线，回到第 1 步。仍无法完成就标为待重查。
+
+### 从已处理的位置继续
+
+首次用上述 `$start`，之后换成上次处理完的位置：
+
+```powershell
+global-jr batch events $start --limit 50 --config .local/service.yaml
+```
+
+每页默认 50 条，最多 100 条。按序处理 `items`，成功后各自保存本页 `cursor`。重试按事件游标去重。
+
+若 `cursor` 不等于首页上界 `until`，同时保存上界。续页更新 `$start`，用 `--until` 传回原上界，直到两者相等。下一轮省略上界。
+
+乙离线前后列表都只有 A，仍要看补读结果：
+
+- 读到本轮上界仍无事件，只表示**当前恢复分支**这段没有约定变化。
+- 读到 B，按 `id` [查回执](#根据回执继续)并比对 `submissionId`。已移除、404 或同号换单时，不能据此取得原结果。
+- 410 表示历史不连续（轮转、换状态或备份回退等）。只能[重建当前集合](#首次核对或重建现状)，不能补回缺失历史。授权、连接或读取失败时保留原位置。
+
+### 程序入口
+
+Node 用 `@just-run/service/client` 的 `await openClient({connect, tokenEnv})`。
+
+| [Node 客户端](../../client.ts)和[宿主](../../host/host.ts) | HTTP GET | 用途 |
+| --- | --- | --- |
+| `batchEventTail()` | `/batch-events` | 取尾，只返回 `cursor` |
+| `list(offset, limit, at)` | `/jobs?offset=0&limit=50&at=…` | 核对基线 |
+| `batchEvents({after, until, limit})` | `/batch-events?after=…`（可加 `until`、`limit`） | 续读，返回 `after`、`items`、`cursor` 和 `until` |
+
+游标原样传递。Node 错误查 `statusCode`，缺少服务能力时 `code` 为 `UNSUPPORTED_BATCH_EVENTS`。

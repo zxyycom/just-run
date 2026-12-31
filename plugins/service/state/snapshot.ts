@@ -2,10 +2,14 @@ import { createHash, hash, type Hash } from "node:crypto";
 import { object } from "@just-run/contracts/values";
 
 type Prefix = { plans: readonly unknown[]; end: number; digest: Hash };
+type EventPrefix = { window: object; end: number; digest: Hash };
 export type Snapshot = {
+  // 完整快照无事件窗口用 1，带窗口用 3；配套增量检查点分别为 2、4。
+  readonly format: 1 | 3;
   readonly rows: readonly string[];
   readonly checksum: string;
   readonly prefix?: Prefix;
+  readonly eventPrefix?: EventPrefix;
   readonly admissionVersion?: number;
 };
 
@@ -15,13 +19,14 @@ export function admissionVersion(data: Record<string, unknown>) {
   return typeof value === "number" ? value : undefined;
 }
 
-// 同一份 JSON 同时用于 v1 摘要、检查点和前后两版比对。不深入解释插件的输入和结果。
+// 同一份 JSON 同时用于完整摘要、检查点和前后两版比对。不深入解释插件的输入和结果。
 // 分行规则属于增量格式：恢复时从检查点按相同规则得到第 0 版行号。
 export function prepareSnapshot(
   data: Record<string, unknown>, previous?: Snapshot, settledRows?: WeakMap<object, string | null>,
 ): Snapshot {
   const rows: string[] = [];
   let prefix: Prefix | undefined;
+  let eventPrefix: EventPrefix | undefined;
   function fields(value: Record<string, unknown>, separator: string) {
     rows.push(separator + "{");
     let comma = "";
@@ -54,6 +59,21 @@ export function prepareSnapshot(
         }
         rows.push("]");
         if (plans) prefix = { plans: item.slice(), end: rows.length, digest: createHash("sha256").update(rows.join("")) };
+      } else if (value === data && name === "batchEvents" && object(item)) {
+        // 窗口紧随可选的关系计划。没有批次变化时沿用不可变前缀，轮转时按事件行求增量。
+        const start = prefix?.end ?? 1;
+        const prior = previous?.eventPrefix;
+        if (rows.length !== start) {
+          fields(item, label);
+        } else if (previous && prior?.window === item && prefix === previous.prefix) {
+          for (let i = start; i < prior.end; i++) rows.push(previous.rows[i]);
+          eventPrefix = prior;
+        } else {
+          const digest = prefix?.digest.copy() ?? createHash("sha256");
+          fields(item, label);
+          digest.update(rows.slice(prefix?.end ?? 0).join(""));
+          eventPrefix = { window: item, end: rows.length, digest };
+        }
       } else if (object(item) && ["catalog", "scheduler", "state", "relations", "faults", "triggers", "engine"].includes(name)) {
         fields(item, label);
       } else {
@@ -63,13 +83,15 @@ export function prepareSnapshot(
     rows.push("}");
   }
   fields(data, "");
-  const checksum = prefix ? prefix.digest.copy().update(rows.slice(prefix.end).join("")).digest("hex")
+  const cached = eventPrefix ?? prefix;
+  const checksum = cached ? cached.digest.copy().update(rows.slice(cached.end).join("")).digest("hex")
     : hash("sha256", rows.join(""));
-  return Object.freeze({ rows: Object.freeze(rows), checksum, prefix, admissionVersion: admissionVersion(data) });
+  const format = data.batchEvents === undefined ? 1 : 3;
+  return Object.freeze({ format, rows: Object.freeze(rows), checksum, prefix, eventPrefix, admissionVersion: admissionVersion(data) });
 }
 
 export function complete(snapshot: Snapshot) {
-  return '{"format":1,"data":' + snapshot.rows.join("") + ',"checksum":"' + snapshot.checksum + '"}';
+  return '{"format":' + snapshot.format + ',"data":' + snapshot.rows.join("") + ',"checksum":"' + snapshot.checksum + '"}';
 }
 
 // 顺序引用上一版的连续行区间。多个表同时增删时，后续未改的表只移动行号，不重写正文。
@@ -134,5 +156,5 @@ export function replay(before: Snapshot, value: Record<string, unknown>): Snapsh
       for (let i = start; i < start + count; i++) rows.push(before.rows[i]);
     }
   }
-  return { rows, checksum: value.checksum, admissionVersion: before.admissionVersion };
+  return { format: before.format, rows, checksum: value.checksum, admissionVersion: before.admissionVersion };
 }

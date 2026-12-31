@@ -8,7 +8,7 @@ import receiptSchema from "./receipt.schema.json" with { type: "json" };
 import { validator } from "@just-run/schema";
 import { parseJson, parseRequest } from "@just-run/dsl/document";
 import { inspectTasks, requestRoot } from "@just-run/dsl/tasks";
-import { executionControl, queueVersion, validId } from "./protocol.ts";
+import { batchEvents, executionControl, queueVersion, validId } from "./protocol.ts";
 import type { CallStatus } from "@just-run/contracts";
 import { InvalidSlots, mayUseLocalInputs, readSlots, visitLocalInputs } from "@just-run/contracts/local-inputs";
 import { object, type Json } from "@just-run/contracts/values";
@@ -145,6 +145,7 @@ export function createChannel(url: URL, options: {
     return { service: health.service, version: health.version, instance, admin: health.admin,
       ...(health.executionControl === executionControl && { executionControl }),
       ...(health.queueVersion === queueVersion && { queueVersion }),
+      ...(health.batchEvents === batchEvents && { batchEvents }),
       ...(local && health.admin && object(health.host) && { host: health.host }),
       ...(health.admin && object(health.idle) && { idle: health.idle }) };
   }

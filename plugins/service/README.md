@@ -24,6 +24,7 @@ run:
 ## 按回执继续
 
 - **提交号**：`request` 提交，`query` 续查。按[各项状态](docs/requests/batches.md#根据回执继续)取结果或处理暂停、失败。提交中断时先查原号，不换号重投。
+- **关心其他进程的提交**：离线前用 [`batch events` 建立起点](docs/requests/batches.md#续读批次事件)，重连后续读，按接管身份区分同号新单和已清理的原单。
 - **执行号**：[跨批次选择执行](docs/requests/executions.md)，用 `queryExecutions` 查询、`controlExecutions` 控制。回包丢失时用 `queryControl` [按操作号续查](docs/requests/executions.md#程序入口)。
 - **输入或结果文件**：[授权本机附件、补传和取件](docs/requests/files.md)。按提交号核对目标批次，按摘要识别文件。
 

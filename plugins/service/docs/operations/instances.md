@@ -84,7 +84,7 @@ global-jr service health --instance lab --connect-only
 | --- | --- | --- |
 | 本机管理员 | `auth.local: true` 和受保护的 `admin.key` | 从本机实例或受信配置连接，[管理服务](management.md) |
 | 令牌管理员 | `auth.adminTokenEnv` | 管理服务、清理记录、启停规则、接入项目和发放额度 |
-| 普通用户 | `auth.tokenEnv` | 提交（含[待激活](../requests/batches.md#待激活)）、查询、暂停、恢复、停止和重跑批次，补传和[下载文件](../requests/files.md#按摘要取件)。权限不限于自己提交的批次 |
+| 普通用户 | `auth.tokenEnv` | 提交（含[待激活](../requests/batches.md#待激活)）、查询、暂停、恢复、停止和重跑批次，补传和[下载文件](../requests/files.md#按摘要取件)，[续读批次事件](../requests/batches.md#续读批次事件)。权限不限于自己提交的批次 |
 | 受限上报方 | `auth.reporters` | 探活，只向获准的来源和对象上报 `event` 或 `observe`；不能查询批次、管理项目或关闭服务 |
 
 共享服务可在配置顶层设置 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`。具名实例保留 `local: true`，把所需字段合并到原 `auth`。

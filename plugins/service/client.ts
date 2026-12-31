@@ -12,12 +12,14 @@ import { validator } from "@just-run/schema";
 import { readDocument } from "@just-run/dsl/document";
 import { isExecutionOp, readControl, readSelection, type ExecutionControl } from "./host/control.ts";
 import { readHold } from "./host/queue.ts";
-import { queueVersion } from "@just-run/remote/protocol";
+import { batchEvents, queueVersion, validId } from "@just-run/remote/protocol";
+import { checkEventQuery, eventSequence, validEventRange, type BatchEventQuery } from "./host/batch-events.ts";
 import { acceptanceError, checkId, createChannel, endpoint, jobRequests, jsonInit, tokenFrom } from "@just-run/remote/channel";
 import type { Resolvers } from "@just-run/inputs";
 import { object, type Json } from "@just-run/contracts/values";
 
 export { validId } from "@just-run/remote/protocol";
+export type { BatchEvent, BatchEventQuery } from "./host/batch-events.ts";
 export { checkId, endpoint, jobError, jobPending, tokenFrom } from "@just-run/remote/channel";
 export type { ExecutionControl };
 
@@ -209,6 +211,64 @@ export async function openClient(
     ? await probe() ?? await startOrReuse(options.config, operator.launch)
     : await channel.health();
   const { job, receipt, checkItems, supportsExecutions, submit: post, query, wait } = jobRequests(channel, health);
+  const supportsBatchEvents = health.batchEvents === batchEvents;
+
+  function requireBatchEvents() {
+    if (!supportsBatchEvents) throw Object.assign(new Error("该服务不支持批次事件续读，请核对 batchEvents 能力"), {
+      code: "UNSUPPORTED_BATCH_EVENTS",
+    });
+  }
+
+  async function batchEventTail() {
+    requireBatchEvents();
+    const response = await send("/batch-events");
+    const value = await json(response);
+    if (response.statusCode !== 200 || !object(value) || Object.keys(value).length !== 1
+      || typeof value.cursor !== "string" || eventSequence(value.cursor) === undefined) {
+      throw protocolError(response, "批次事件尾位置无效");
+    }
+    return { cursor: value.cursor };
+  }
+
+  async function readEvents(input: BatchEventQuery) {
+    const { after, until, limit } = checkEventQuery(input);
+    requireBatchEvents();
+    const params = new URLSearchParams({ after, limit: String(limit) });
+    if (until !== undefined) params.set("until", until);
+    const response = await send("/batch-events?" + params);
+    const value = await json(response);
+    const bound = object(value) ? value.until : undefined;
+    const end = eventSequence(bound);
+    if (response.statusCode !== 200 || end === undefined || typeof bound !== "string" || (until !== undefined && bound !== until)
+      || !validEventRange(value) || value.after !== after || Object.keys(value).length !== 4
+      || value.items.length !== Math.min(limit, end - eventSequence(after)!)
+      || (eventSequence(value.cursor) === end && value.cursor !== bound)) {
+      throw protocolError(response, "批次事件页不连续或与请求的范围不符");
+    }
+    return { after, cursor: value.cursor, until: bound, items: value.items };
+  }
+
+  async function list(offset = 0, limit = 50, at?: string) {
+    const path = "/jobs?offset=" + offset + "&limit=" + limit;
+    if (at === undefined) return channel.request(path);
+    requireBatchEvents();
+    if (eventSequence(at) === undefined) throw new Error("at 需要批次事件游标");
+    const response = await send(path + "&at=" + at);
+    const value = await json(response);
+    if (response.statusCode !== 200 || !object(value) || value.offset !== offset || value.limit !== limit
+      || typeof value.total !== "number" || !Number.isSafeInteger(value.total) || value.total < 0
+      || !Array.isArray(value.items) || value.items.length !== Math.min(limit, Math.max(0, value.total - offset))) {
+      throw protocolError(response, "批次基线分页不完整，请重新核对");
+    }
+    const ids = new Set<string>();
+    for (const item of value.items) {
+      if (!object(item) || !validId(item.id) || !validId(item.submissionId) || ids.has(item.id)) {
+        throw protocolError(response, "批次基线身份无效或提交号重复，请重新核对");
+      }
+      ids.add(item.id);
+    }
+    return value;
+  }
 
   async function upload(digest: string, path: string, signal?: AbortSignal) {
     checkDigest(digest);
@@ -278,7 +338,7 @@ export async function openClient(
 
   return {
     health, submit: submit.bind(null, "regular"), submitHeld: submit.bind(null, "held"), query, wait, upload, download,
-    list: (offset = 0, limit = 50) => request("/jobs?offset=" + offset + "&limit=" + limit),
+    list, batchEventTail, batchEvents: readEvents,
     control(id: string, op: "pause" | "resume" | "stop" | "rerun" | "cleanup", item?: string) {
       return request(job(id) + "/" + op, "POST", item === undefined ? {} : { item });
     },

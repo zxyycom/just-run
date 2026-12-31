@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createBatchEvents } from "../../plugins/service/host/batch-events.ts";
 import { openHost } from "../../plugins/service/host/host.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";
@@ -19,7 +20,7 @@ async function done(host: Host, id: string) {
   return view;
 }
 
-async function readSnapshot(path: string, format = 1) {
+async function readSnapshot(path: string, format = 3) {
   const saved: unknown = JSON.parse(await readFile(path, "utf8"));
   assert(object(saved) && object(saved.data) && object(saved.data.scheduler));
   assert.equal(saved.format, format);
@@ -36,7 +37,7 @@ async function segment(state: string) {
 }
 
 async function checkDeltas(state: string) {
-  await readSnapshot(state, 2);
+  await readSnapshot(state, 4);
   const records = await readFile(await segment(state), "utf8");
   assert(records.trimEnd().split("\n").length > 1, "需要跨连续增量恢复");
 }
@@ -114,6 +115,39 @@ test("连续增量恢复原调用和在途票，已完成项不重跑，按原�
   assert.deepEqual(tickets(restored), tickets(full));
 });
 
+test("满窗后进度和结算不重写整窗，合并检查点前后都能从淘汰前沿续读", async () => {
+  await using orders = await prepareOrders();
+  // A 仍在，接管记录刚好轮转出去。直接准备已清理的 B，避免做数百次磁盘提交。
+  const log = createBatchEvents();
+  log.record("accepted", await orders.withHost(host => host.submitHeld("A", first)));
+  for (let i = 0; i < 128; i++) {
+    for (const kind of ["accepted", "activated", "settled", "removed"] as const) {
+      log.record(kind, { id: "B", submissionId: "prior-" + i });
+    }
+  }
+  const full = log.snapshot();
+  assert.equal(full.items.length, 512);
+  const { data } = await readSnapshot(orders.config.state);
+  await writeFile(orders.config.state, complete(prepareSnapshot({ ...data, batchEvents: full })));
+  const { id, submissionId } = await orders.interrupt([1, 2]);
+  const read = async (host: Host) => {
+    await done(host, id);
+    await assert.rejects(host.batchEvents({ after: full.items[0].cursor }), { statusCode: 410 });
+    const first = await host.batchEvents({ after: full.items[1].cursor, limit: 1 });
+    assert.deepEqual(first.items, [full.items[2]]);
+    return host.batchEvents({ after: full.cursor });
+  };
+  const page = await orders.reopen(async host => {
+    const page = await read(host);
+    const bytes = await readFile(await segment(orders.captured.state));
+    assert(bytes.length < JSON.stringify(full).length, "进度、接续和单条轮转合计不应重写整个事件窗口");
+    return page;
+  });
+  assert.deepEqual(page.items.map(row => [row.kind, row.submissionId]), [["accepted", submissionId], ["settled", submissionId]]);
+  assert.deepEqual(await orders.reopen(read), page);
+  assert.equal(await orders.history(), "发b;查17/2;");
+});
+
 async function rejectedStart(orders: Orders, source: Orders["config"], expected: RegExp) {
   async function files() {
     const dir = source.state + ".journal";
@@ -138,11 +172,50 @@ async function rejectSnapshot(orders: Orders, data: Record<string, unknown>, rea
   await rejectedStart(orders, orders.config, reason);
 }
 
+test("摘要有效但窗口漏掉后接管的 B 或对调 A、B 接管身份时拒绝恢复", async () => {
+  await using orders = await prepareOrders();
+  await orders.withHost(async host => {
+    await host.submitHeld("A", first);
+    await host.submitHeld("B", first);
+  });
+  const { data } = await readSnapshot(orders.config.state);
+  const window = data.batchEvents;
+  assert(object(window) && Array.isArray(window.items) && window.items.length === 2);
+  const [a, b] = window.items;
+  assert(object(a) && object(b));
+  await rejectSnapshot(orders, { ...data, batchEvents: { ...window, cursor: a.cursor, items: [a] } }, /批次事件/);
+  const items = [{ ...a, id: b.id, submissionId: b.submissionId }, { ...b, id: a.id, submissionId: a.submissionId }];
+  await rejectSnapshot(orders, { ...data, batchEvents: { ...window, items } }, /批次事件/);
+});
+
+test("窗口从移除开始，同号第三次接管也不能复用第一代身份", async () => {
+  await using orders = await prepareOrders();
+  const third = await orders.withHost(host => host.submitHeld("X", first));
+  const { data } = await readSnapshot(orders.config.state);
+  const log = createBatchEvents();
+  // 第一代在升级前已结算，窗口只保留它的移除。
+  log.record("removed", { id: "X", submissionId: "one" });
+  for (const kind of ["accepted", "settled", "removed"] as const) log.record(kind, { id: "X", submissionId: "two" });
+  log.record("accepted", third);
+  const batchEvents = log.snapshot();
+  await writeFile(orders.config.state, complete(prepareSnapshot({ ...data, batchEvents })));
+  const page = await orders.withHost(host => host.batchEvents({ after: batchEvents.after }));
+  assert.deepEqual(page.items, batchEvents.items);
+
+  batchEvents.items[0].submissionId = third.submissionId;
+  await rejectSnapshot(orders, { ...data, batchEvents }, /批次事件/);
+});
+
 test("单独回退主文件不能丢弃已提交的增量，拒绝启动并保留现场", async () => {
   await using orders = await prepareOrders();
   await orders.withHost(completeFirst);
   const earlier = await readFile(orders.config.state);
   await orders.interrupt([1]);
+  // 只复制主文件且误标为完整快照，正文摘要仍对，却不能据此丢弃已提交的增量。
+  const checkpoint: unknown = JSON.parse(await readFile(orders.captured.state, "utf8"));
+  assert(object(checkpoint) && checkpoint.format === 4 && typeof checkpoint.jrJournal === "string");
+  await writeFile(orders.config.state, JSON.stringify({ ...checkpoint, format: 3 }));
+  await rejectedStart(orders, orders.config, /读取失败/);
   await writeFile(orders.captured.state, earlier);
   await rejectedStart(orders, orders.captured, /读取失败/);
 });

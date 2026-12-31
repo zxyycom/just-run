@@ -18,6 +18,7 @@ import {
   queueVersion, readActivation, readQueueChange, type Activation, type HostedReference, type WaitScope,
 } from "./queue.ts";
 import { createHostTriggers, type TriggerHost } from "./triggers.ts";
+import { createBatchEvents, restoreBatchEvents, type BatchEventQuery } from "./batch-events.ts";
 import {
   isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type Json, type Quotas,
   type Registry, type ResourcePolicy, type Schedule, type Task, type TaskRelations, readQuotas,
@@ -51,6 +52,7 @@ type Settlement = HostedItem & { outcome: Outcome };
 type SharedSettlement = HostedItem & { at: string; outcome: Terminal };
 type Saved = {
   limits: Quotas; catalog: CatalogState; batches: Batch[]; controls: ControlRecord[]; calls: Json;
+  batchEvents?: unknown;
   scheduler: unknown; faults: unknown; triggers?: unknown; subscriptions?: Json[];
   sequences?: Record<string, number>;
 };
@@ -215,9 +217,10 @@ function saveBatches(active: Versions, batches: Iterable<Batch>) {
 
 function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
   if (value === undefined) return;
-  if (!object(value) || value.format !== 1 || !object(value.data)
+  if (!object(value) || (value.format !== 1 && value.format !== 3) || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
-  const { limits, catalog, batches, revisions, plans, scheduler, calls, faults, triggers, subscriptions, sequences } = value.data;
+  const { limits, catalog, batches, revisions, plans, scheduler, calls, faults, triggers, subscriptions, sequences, batchEvents } = value.data;
+  if ((value.format === 3) !== (batchEvents !== undefined)) throw new Error("状态版本与批次事件窗口不符");
   if ("orderRevision" in value.data || "order" in value.data) throw new Error("不支持旧版托管改序记录");
   if (plans !== undefined && !Array.isArray(plans)) throw new Error("托管关系计划需要数组");
   if (sequences !== undefined && !sequenceTable(sequences)) throw new Error("来源序号无效");
@@ -240,6 +243,7 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
       || !object(batch.schedule) || !Array.isArray(batch.items) || !batch.items.length) {
       throw new Error("批次记录不完整或提交号重复");
     }
+    if (!validId(batch.id)) throw new Error("快照含无效提交号，请在原版核对并清理");
     if (!validId(batch.submissionId)) throw new Error(batch.id + "：快照缺少有效的接管身份 submissionId");
     if ("paused" in batch) throw new Error(batch.id + "：不能按执行控制协议读取旧的整批暂停");
     if (batch.rerun !== undefined && typeof batch.rerun !== "boolean") throw new Error(batch.id + "：快照重跑标记无效");
@@ -285,7 +289,7 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
     ids.add(batch.id);
   }
   return { checksum: value.checksum, limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, controls,
-    scheduler, calls, faults, triggers, subscriptions, sequences };
+    scheduler, calls, faults, triggers, subscriptions, sequences, batchEvents };
 }
 
 function missing(task: Task, registry: Contracts, versions: Versions, catalog: Catalog) {
@@ -350,16 +354,21 @@ async function start(
   const positions = new Map<string, HostedItem>();
   // 终态项只读：任务与结果由宿主持有，查询交付副本，重跑创建新项。清理后不再保留旧行。
   const settledRows = new WeakMap<object, string | null>();
+  // 仅用于识别整批首次结算，避免每结束一项就重扫整批。重开时从托管项重建。
+  const remaining = new WeakMap<Batch, number>();
   const controls = new Map(saved?.controls.map(command => [command.id, command]));
   function indexBatch(batch: Batch) {
+    let pending = 0;
     for (const item of batch.items) {
-      if (!unsettled(item)) settledRows.set(item, null);
+      if (unsettled(item)) pending++;
+      else settledRows.set(item, null);
       const at = position(batch.id, item.task.id);
       if (executions.has(item.executionId) || positions.has(at)) throw new Error("托管执行引用或位置重复：" + at);
       const entry = { batch, item };
       executions.set(item.executionId, entry);
       positions.set(at, entry);
     }
+    remaining.set(batch, pending);
   }
   // 原请求仍可重放时保留查重依据；源单已清理但重跑结果完整时仍可续查。
   function keepControl(command: ControlRecord) {
@@ -367,6 +376,13 @@ async function start(
       || command.op === "rerun" && command.results.every(id => executions.has(id));
   }
   for (const batch of batches.values()) indexBatch(batch);
+  const events = createBatchEvents(saved?.batchEvents === undefined ? undefined
+    : restoreBatchEvents(saved.batchEvents, saved.batches, id => {
+      const batch = batches.get(id);
+      return batch && {
+        submissionId: batch.submissionId, active: batch.activation?.status === "active", settled: remaining.get(batch) === 0,
+      };
+    }));
   for (const command of controls.values()) {
     if (!keepControl(command)) throw new Error(command.id + "：控制凭据缺少执行引用");
     if (command.op !== "rerun") continue;
@@ -622,7 +638,7 @@ async function start(
       const { plans, ...savedBatches } = saveBatches(state.active, batches.values());
       const positionRevision = runtime.positionRevision;
       const data = {
-        plans, limits, catalog: { ...state, attachments: attachments.snapshot() }, ...savedBatches,
+        plans, batchEvents: events.snapshot(), limits, catalog: { ...state, attachments: attachments.snapshot() }, ...savedBatches,
         controls: [...controls.values()],
         subscriptions: subscriptions.size ? Array.from(subscriptions.values(), item => item.spec) : undefined,
         sequences: sequences.size ? Object.fromEntries(sequences) : undefined,
@@ -646,6 +662,7 @@ async function start(
       persisted = checksum;
       // 暂停是在线核对完整快照的边界；其余变更只等本次增量提交。
       writing = store.saveSnapshot(snapshot, { checkpoint: kind === "pause" || kind === "close" || kind === "idle" }).then(async () => {
+        events.commit(data.batchEvents);
         savedRevision = data.scheduler.state.revision;
         // 仅已确认的整表终态不会再换状态或报告。写入期间可能新增待核对项，仍须按原序通知。
         if (positionRevision !== terminalPositionRevision || unresolved.size) {
@@ -800,10 +817,16 @@ async function start(
   }
 
   function recordOutcome(batch: Batch, item: Item, outcome: Outcome) {
+    const pending = unsettled(item);
     item.outcome = outcome;
     if (outcome.status === "unconfirmed") {
       unresolved.set(position(batch.id, item.task.id), { batch, item });
     } else {
+      if (pending) {
+        const left = remaining.get(batch)! - 1;
+        remaining.set(batch, left);
+        if (!left) events.record("settled", batch);
+      }
       delete item.stopping;
       settledRows.set(item, null);
       if (unresolved.size) unresolved.delete(position(batch.id, item.task.id));
@@ -947,6 +970,7 @@ async function start(
       scheduler.stage(batch.id, tasks, batch.schedule);
       indexBatch(batch);
       batches.set(batch.id, batch);
+      events.record("accepted", batch);
       return batch;
     } catch (cause) {
       halt("托管计划登记失败，执行已中止", cause);
@@ -1008,7 +1032,7 @@ async function start(
   }
 
   async function submit(id: string, input: Json, held = false) {
-    nameOf(id, "id");
+    if (!validId(id)) fail(400, "提交号格式错误");
     const request = asJson(input, "请求");
     const fingerprint = digest(request);
     const prior = batches.get(id);
@@ -1204,6 +1228,7 @@ async function start(
       batch.activation = { status: "active", intentDigest };
     }
     batch.versions = versions;
+    events.record("activated", batch);
     await startDeferred("activate", batch.items.map(item => ({ batch, item })));
     return view(batch);
   }
@@ -1223,6 +1248,7 @@ async function start(
       fail(409, "仍有调用或其他批次引用，无法清理");
     }
     batches.delete(id);
+    events.record("removed", batch);
     for (const item of batch.items) {
       settledRows.delete(item);
       executions.delete(item.executionId);
@@ -1678,7 +1704,8 @@ async function start(
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
     for (const batch of batches.values()) dispatch(batch, batch.items, { pendingChildren });
     bindingsChanged();
-    if (!recovering || triggers) await serial(() => publish(recovering ? "recover" : "init"));
+    // 无日志的旧状态也要先保存新起点，再交给读者。存量批次不补造接管或结算。
+    if (saved?.batchEvents === undefined || triggers) await serial(() => publish(recovering ? "recover" : "init"));
     if (releaseRecovery) setImmediate(releaseRecovery);
   } catch (error) {
     clearInterval(timer);
@@ -1729,8 +1756,11 @@ async function start(
     submit: (id: string, request: Json) => serial(() => submit(id, request)),
     submitHeld: (id: string, request: Json) => serial(() => submit(id, request, true)),
     query: (id: string) => serial(() => view(get(id))),
-    list: (offset: number, limit: number) => serial(() => {
+    batchEventTail: () => serial(events.tail),
+    batchEvents: (input: BatchEventQuery) => serial(() => events.read(input)),
+    list: (offset: number, limit: number, at?: string) => serial(() => {
       if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) fail(400, "分页参数无效");
+      if (at !== undefined) events.checkList(at);
       if (offset >= batches.size) return { offset, limit, total: batches.size, items: [] };
       const page: Batch[] = [];
       let skip = offset;

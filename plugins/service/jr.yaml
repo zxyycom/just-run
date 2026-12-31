@@ -68,7 +68,19 @@ exports:
               examples:
                 - {config: service.yaml, target: request.yaml}
                 - {instance: default, target: count, input: hello}
-            list [offset] [limit]: {call: $list, description: 分页列出提交，默认每页 50 批，最多 100 批}
+            list [offset] [limit]:
+              call: $list
+              description: 分页列出提交，默认每页 50 批，最多 100 批
+              options:
+                at: {type: string, description: 各页传 batch events 取得的同一尾游标，列完从该游标补读；期间有增删则重新取尾并从头列}
+            events [after]:
+              call: ./index.ts#events
+              description: 首次或遇缺口时省略 after 取尾，用 list --at 列完后从同一尾游标补读。传已处理的 cursor 续读接管、激活、结算和移除
+              options:
+                until: {type: string, description: 续页传首个事件页的 until，cursor 等于该上界时本轮结束}
+                limit: {type: string, description: 连续读取的事件条数，默认 50，最多 100}
+              examples:
+                - {config: service.yaml}
             status <id>: {call: $status, description: 查询提交状态}
             wait <id>: {call: $wait, description: 查询至结束、暂停或受理不明}
             pause <id> [item]: {call: $pause, description: 暂停提交或指定项}

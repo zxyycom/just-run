@@ -15,6 +15,7 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 
 - 管理[队列](queue.md)、核准[待激活提交](../requests/batches.md#待激活)或确认支持接管身份：`health` 和 `inspect` 顶层均须有 `queueVersion: 2`。激活时用 [`hold`](queue.md#指定解除条件) 还须有 `health.executionControl: 1`。
 - 普通用户[按执行查询和控制](../requests/executions.md#从提交回执选目标)：只需在 `health` 核对执行控制能力。
+- [续读批次事件](../requests/batches.md#续读批次事件)：核对 `health.batchEvents: 1`。普通用户也可以读取。
 
 | `inspect` 返回什么 | 下一步 |
 | --- | --- |
@@ -116,6 +117,7 @@ global-jr service manage --config service.yaml inspect
 
 **清理批次**。先核对[控制和重跑回执](../requests/executions.md#丢失回包和清理)，清理可能使操作号无法续查。确认整批已结算、插队已回接且本批发起的调用不再被其他批次引用后，运行 `global-jr batch cleanup --config service.yaml trial`，核对返回 `removed: true`。
 
-清理会移除本批的额度池和提交查重记录，保留共享池，外置文件另管。此后复用提交号按新批次接管，[`submissionId` 会变](../requests/batches.md#根据回执继续)，可另设[批内上限](../../../dsl/docs/requests.md#调度)，也可能再次外发。
+清理会移除本批的额度池和提交查重记录，保留共享池，外置文件另管。[批次事件](../requests/batches.md#续读批次事件)中的提交号和接管身份保留至轮转。
+此后复用提交号按新批次接管，[`submissionId` 会变](../requests/batches.md#根据回执继续)，可另设[批内上限](../../../dsl/docs/requests.md#调度)，也可能再次外发。
 
 **关停服务**。`global-jr service shutdown --config service.yaml` 停止触发，等待收尾和保存状态后关闭服务。只关闭有权关停且已确认无人使用的实例；关停不接受 `--start`，也不代表已取消上游任务。[具名实例的按需启动授权](instances.md#选择与启停)单独管理。

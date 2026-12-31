@@ -1,14 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtempDisposable, readdir, rename } from "node:fs/promises";
-import { dirname, join, parse, resolve } from "node:path";
+import { basename, dirname, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { absent, checkDirectory } from "@just-run/paths";
+import { fileSha256 } from "@just-run/paths/fingerprint";
 import { authorCommand } from "@just-run/build/author";
 import { readInvocation } from "@just-run/build/inputs";
 import { exactVersion } from "@just-run/sources/release";
 import type { Context } from "@just-run/contracts";
 import { object, type Json } from "@just-run/contracts/values";
+import { packFiles } from "../plugins/pnpm/pnpm.ts";
+import { buildAccessPackage } from "../plugins/extensions/object-store/build.ts";
+import objectStore from "../plugins/extensions/object-store/package.json" with { type: "json" };
+import { packLibrary } from "./pack-library.ts";
 
 const usage = "用法：bun run release <新输出目录> [vX.Y.Z] | --check-version | --set-version <X.Y.Z>";
 
@@ -45,6 +50,25 @@ export async function prepareRelease(input: Json, ctx: Context) {
   return candidate(input, ctx, directory, version, resolve(target));
 }
 
+// 三个可选包只进入附件目录，不向 JR 安装包或发行源添加插件。
+async function packModules(directory: string, stage: string, dir: string, assets: string, version: string) {
+  async function pack(source: string, name: string, expected: string) {
+    if (!exactVersion(expected)) throw new Error(name + "：发行附件需要精确包版本");
+    const file = `just-run-${name}-${expected}.tgz`;
+    const result = await packFiles(source, join(assets, file));
+    if (result.name !== "@just-run/" + name || result.version !== expected) {
+      throw new Error(file + "：pnpm 制包身份与发行选择不符");
+    }
+    return file;
+  }
+  const settings = await pack(join(dir, "packages/settings"), "settings", version);
+  const access = join(stage, "access");
+  await buildAccessPackage(access);
+  const client = await pack(access, "object-store-access", objectStore.version);
+  const metrics = await packLibrary(join(directory, "plugins/extensions/metrics"), assets);
+  return [settings, client, basename(metrics)];
+}
+
 // 所有中间产物归暂存目录所有。验收和复核都成功后，才将附件目录整体移交。
 async function candidate(input: Record<string, Json>, ctx: Context, directory: string, version: string, out: string) {
   await requireNewDirectory(out);
@@ -71,12 +95,16 @@ async function candidate(input: Record<string, Json>, ctx: Context, directory: s
   execFileSync("zip", ["-qr", join(assets, zip), "jr.yaml", version], {
     cwd: feed, env, stdio: ["ignore", 2, 2], timeout: 60_000,
   });
-  const batch = { dir: assets, files: [zip, cli, installer] };
+  const modules = await packModules(directory, stage.path, dir, assets, version);
+  const batch = { dir: assets, files: [zip, cli, installer, ...modules] };
   const original = await ctx.call(input.checksums, batch);
   const digests = object(original) && original.digests;
   if (!object(digests) || batch.files.some(file => typeof digests[file] !== "string")) {
     throw new Error("builder.checksums：缺少附件摘要");
   }
+  // 把首次生成的清单摘要交给工作流，后续消费与跨平台试装都以此为准。
+  const manifest = "SHA256SUMS.txt";
+  const sumsHash = await fileSha256(join(assets, manifest));
   execFileSync(process.execPath, ["tests/distribution/release-assets.integration.ts", assets, version], {
     cwd: directory, env, stdio: ["ignore", 2, 2],
   });
@@ -85,12 +113,14 @@ async function candidate(input: Record<string, Json>, ctx: Context, directory: s
   if (!object(verified) || !isDeepStrictEqual(verified.digests, digests)) {
     throw new Error("发行附件摘要与验收前不符");
   }
-  const files = [...batch.files, "SHA256SUMS.txt"];
-  const extra = (await readdir(assets)).filter(name => !files.includes(name));
-  if (extra.length) throw new Error("发行目录包含未验收的附件：" + extra.join("、"));
+  const files = [...batch.files, manifest];
+  const entries = await readdir(assets, { withFileTypes: true });
+  if (entries.length !== files.length || entries.some(entry => !entry.isFile() || !files.includes(entry.name))) {
+    throw new Error("验收后发行目录的文件集合或类型不符，期望：" + files.join("、"));
+  }
   await requireNewDirectory(out);
   await rename(assets, out);
-  return { version, out, files };
+  return { version, out, files, sumsHash };
 }
 
 if (import.meta.main) {

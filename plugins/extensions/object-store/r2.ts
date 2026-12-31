@@ -4,7 +4,7 @@ import { defaultTTLSeconds } from "./policy.ts";
 import { AwsClient } from "aws4fetch";
 import type { ObjectInfo, Original } from "./originals.ts";
 
-// aws4fetch 声明引用了 DOM 别名；只在该模块内对齐 Node 的 fetch 类型。
+/** @internal 只为源码中的 aws4fetch 补齐 DOM 别名，不随访问包交付该模块扩展。 */
 declare module "aws4fetch" {
   type HeadersInit = NonNullable<RequestInit["headers"]>;
   type BodyInit = NonNullable<RequestInit["body"]>;

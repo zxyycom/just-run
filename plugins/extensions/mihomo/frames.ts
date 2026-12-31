@@ -1,3 +1,4 @@
+import { win32 } from "node:path";
 import { fail, isInvalidResponse } from "./pipe.ts";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -14,10 +15,13 @@ function name(value: unknown) {
   return value;
 }
 
+function isText(value: unknown): value is string | null | undefined {
+  return value == null || typeof value === "string";
+}
+
 function text(value: unknown) {
-  if (value == null) return null;
-  if (typeof value !== "string") fail();
-  return value;
+  if (!isText(value)) fail();
+  return value ?? null;
 }
 
 function nonNegativeInteger(value: unknown) {
@@ -70,23 +74,101 @@ export function proxies(input: unknown) {
   return { proxies: dictionary(object(input).proxies, proxy) };
 }
 
-function metadata(input: unknown, mode: "slow" | "fast") {
-  if (input == null) return null;
-  const row = object(input);
-  const process = text(row.process);
-  const path = text(row.processPath);
+type Fields = Record<string, unknown>;
+export type Projection<T> = (metadata: Fields | null, flowValid: boolean) => T;
+
+function network(row: Fields) {
+  return { network: text(row.network), destinationIP: text(row.destinationIP) };
+}
+
+// 只接收单个名称或路径。先排除另起的路径、选项等参数迹象，不拆命令行。
+function unsafeName(value: string) {
+  if (/[\x00-\x1f"<>|?*]/.test(value)) return true;
+  const raw = value.trim();
+  // 两侧有空格的连字符可属于名称；空白后另起的 ./、../ 也可能指向参数文件。
+  return /\s(?:-\S|\.{0,2}[\\/])/.test(raw) || /\.(?:exe|com|cmd|bat)\s|\.exe\//i.test(raw);
+}
+
+function otherFieldsValid(row: Fields | null, flowValid: boolean) {
+  return flowValid && isText(row?.network) && isText(row?.destinationIP);
+}
+
+function fallbackNames(row: Fields, flowValid: boolean) {
+  const { process, processPath: path } = row;
+  if (!isText(process) || !isText(path)) {
+    // 旧快帧无法标注其他异常。原本因类型错误丢弃的行，只在其余字段正常时恢复合格的另一侧。
+    if (!otherFieldsValid(row, flowValid)) fail();
+    return { process: processName(process, "process").name, processPath: processName(path, "processPath").name };
+  }
   return {
-    host: text(row.host), sniffHost: text(row.sniffHost), process,
-    processPath: !process?.trim() && path && !path.includes("://") ? path.split(/[\\/]/).at(-1) : null,
-    ...(mode === "slow" ? { network: text(row.network), destinationIP: text(row.destinationIP) } : {}),
+    process: process && (/[\\/:]/.test(process) || unsafeName(process)) ? null : process ?? null,
+    processPath: !process?.trim() && path && !path.includes("://") && !unsafeName(path) ? path.split(/[\\/]/).at(-1) : null,
   };
 }
 
-function evidence(row: Record<string, unknown>, mode: "slow" | "fast") {
-  return { rule: text(row.rule), rulePayload: text(row.rulePayload), metadata: metadata(row.metadata, mode) };
+// 旧调用方依赖精确字段和相对路径回退，不把回退值当成第二份依据。
+export function fallbackProjection(mode: "slow" | "fast") {
+  return (row: Fields | null, flowValid: boolean) => ({
+    metadata: row && {
+      host: text(row.host), sniffHost: text(row.sniffHost), ...fallbackNames(row, flowValid),
+      ...(mode === "slow" ? network(row) : {}),
+    },
+  });
 }
 
-function flow(row: Record<string, unknown>) {
+function absoluteFilename(path: string) {
+  const drive = /^[a-z]:[\\/](?![\\/])/i.test(path);
+  const unc = /^\\\\[^\\/.][^\\/]*[\\/][^\\/]+[\\/]/.test(path);
+  if (!drive && !unc && !/^\/(?!\/)/.test(path)) return null;
+  if (path.includes(":", drive ? 2 : 0) || /[\\/]$/.test(path)) return null;
+  return win32.basename(path);
+}
+
+// 让 observe.d.mts 内联结构，避免制品使用方沿类型引用加载 frames.ts 源码。
+type NameEvidence = { state: "present"; name: string } | { state: "missing" | "invalid"; name: null };
+
+function processName(value: unknown, source: "process" | "processPath"): NameEvidence {
+  if (value == null) return { state: "missing", name: null };
+  if (typeof value !== "string") return { state: "invalid", name: null };
+  const raw = value.trim();
+  if (!raw || /^unknown$/i.test(raw)) return { state: "missing", name: null };
+  if (unsafeName(value)) return { state: "invalid", name: null };
+  const file = source === "process" ? raw : absoluteFilename(raw);
+  if (!file || /[\\/:]|\.$/.test(file) || (/\s/.test(file) && !/\.exe$/i.test(file))) {
+    return { state: "invalid", name: null };
+  }
+  if (/^unknown$/i.test(file)) return { state: "missing", name: null };
+  return { state: "present", name: file };
+}
+
+function processMetadata(row: Fields) {
+  return {
+    host: text(row.host), sniffHost: text(row.sniffHost),
+    fromProcess: processName(row.process, "process"),
+    fromPath: processName(row.processPath, "processPath"),
+  };
+}
+
+export function fastEvidence(row: Fields | null, flowValid: boolean) {
+  // 不传地址，但裁剪前要区分可缺的字段和类型错误。
+  return {
+    metadata: row && processMetadata(row),
+    otherFieldsValid: otherFieldsValid(row, flowValid),
+  };
+}
+
+export function slowEvidence(row: Fields | null) {
+  return { metadata: row && { ...processMetadata(row), ...network(row) }, otherFieldsValid: true };
+}
+
+function evidence<T>(row: Fields, project: Projection<T>, flowValid: boolean) {
+  return {
+    rule: text(row.rule), rulePayload: text(row.rulePayload),
+    ...project(row.metadata == null ? null : object(row.metadata), flowValid),
+  };
+}
+
+function flow(row: Fields) {
   const { chains, upload, download } = row;
   if (chains != null && !Array.isArray(chains)) fail();
   return {
@@ -96,22 +178,21 @@ function flow(row: Record<string, unknown>) {
   };
 }
 
-function slowRow(value: unknown) {
-  const row = object(value);
-  return { ...evidence(row, "slow"), ...flow(row) };
-}
-
 // 无效流量行仍可能提供有效名称。保留行序，不替应用合并同 ID 或改写实走链。
-function fastRow(value: unknown) {
+function fastRow<T>(value: unknown, project: Projection<T>) {
   if (!isObject(value)) return null;
-  let labels;
+  let fields;
   try {
-    labels = evidence(value, "fast");
-    return { ...labels, ...flow(value) };
+    fields = flow(value);
   } catch (error) {
     if (!isInvalidResponse(error)) throw error;
-    if (!labels) return null;
-    return { ...labels, id: null, start: null, chains: null, upload: null, download: null };
+  }
+  try {
+    const labels = evidence(value, project, fields !== undefined);
+    return { ...labels, ...(fields ?? { id: null, start: null, chains: null, upload: null, download: null }) };
+  } catch (error) {
+    if (!isInvalidResponse(error)) throw error;
+    return null;
   }
 }
 
@@ -126,15 +207,19 @@ export function connectionEnvelope(input: unknown) {
   };
 }
 
-export function slowFrame(input: unknown) {
+export function slowFrame<T>(input: unknown, project: Projection<T>) {
   const { rows, ...totals } = connectionEnvelope(input);
-  return { ...totals, connections: rows.map(slowRow) };
+  const connections = rows.map(value => {
+    const row = object(value);
+    return { ...evidence(row, project, true), ...flow(row) };
+  });
+  return { ...totals, connections };
 }
 
-export function fastFrame(input: unknown) {
+export function fastFrame<T>(input: unknown, project: Projection<T>) {
   const { rows, uploadTotal, downloadTotal } = connectionEnvelope(input);
   if (uploadTotal === null || downloadTotal === null) fail();
-  return { uploadTotal, downloadTotal, connections: rows.map(fastRow) };
+  return { uploadTotal, downloadTotal, connections: rows.map(value => fastRow(value, project)) };
 }
 
 export function portNumber(value: unknown) {

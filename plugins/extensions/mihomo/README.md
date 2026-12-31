@@ -43,7 +43,50 @@ run: {$monitor.mihomoSummary: {}}
   坏行保留位置，返回 `null` 或仅保留有效归因字段。应用负责计时和归因。结束时取消在途调用并丢弃读取函数。
 - **混合端口**：单独获准后用 `mixedPort(signal?)` GET `/configs`，只返回 1–65535 的整数。使用端口另需授权。
 
-连接行按原序保留身份、实走链、计数和归因依据。`processPath` 仅在缺少进程名时回退到文件名，忽略 URL。仅 `readController` 返回连接的网络类型和目标 IP。
+连接行按原序保留身份、实走链、计数和归因依据。只有慢帧（`readController`）返回网络类型和目标 IP。
+
+### 核对两份进程名
+
+默认的 `metadata.processPath` 在 `process` 缺少或空白时回退到文件名，允许相对路径，忽略 URL。字符串 `unknown` 会阻止回退。
+
+若一个名称字段类型错误，默认入口只在其余字段通过校验时保留另一侧的合格名称，此时路径须为绝对路径。若还伴有网络或流量字段错误，快帧该行返回 `null`，慢帧拒绝整帧。
+
+名称字段类型正常时，默认快帧仍忽略网络字段的类型错误。需要识别这些错误或判断名称冲突时，改用同一模块的 `withProcessEvidence`，调用参数和读取次数不变：
+
+```js
+import { withProcessEvidence } from "@just-run/mihomo/observe.mjs";
+
+const read = withProcessEvidence.connectionReader();
+const frame = await read(); // 慢帧改用 (await withProcessEvidence.readController()).connections
+const comparisons = frame.connections.map(row => {
+  if (!row?.otherFieldsValid || !row.metadata) return null;
+  const { fromProcess, fromPath } = row.metadata;
+  let relation = null;
+  if (fromProcess.name && fromPath.name) {
+    relation = fromProcess.name.toLowerCase() === fromPath.name.toLowerCase() ? "match" : "conflict";
+  }
+  return { fromProcess, fromPath, relation };
+});
+```
+
+示例把 `Alpha.exe` 和 `Beta.exe` 判为冲突，仅大小写不同则一致。只有一侧可用时保留该名称和另一侧的状态，`relation: null` 表示未比较。归类由应用决定。
+
+#### 怎样判断依据能否使用？
+
+归因前排除 `null` 行和 `otherFieldsValid: false` 的行。`true` 只表示名称以外的字段通过校验，缺测仍为 `null`。
+
+快帧在裁去 `network` 和 `destinationIP` 前检查类型，类型错误时标为 `false` 并保留有效字节。身份、链或计数损坏时也标为 `false`，这些流量字段一起置空。慢帧遇到这两类错误仍拒绝整帧。
+
+证据投影用 `metadata.fromProcess` 和 `metadata.fromPath` 代替 `process` 和 `processPath`。各自的 `state` 决定 `name`：
+
+- `present`：保留进程名或绝对路径尾名及其大小写。支持盘符根路径、UNC 文件路径和以单个 `/` 开头的绝对路径；含空格的文件名限 `.exe`。
+- `missing`：缺项、`null`、空白或 `unknown`（忽略大小写）。`name` 为 `null`。
+- `invalid`：类型错误、相对路径、URL 或有命令行迹象等。`name` 为 `null`，仍可检查另一份依据。
+
+字段应是单个名称或路径。`OneDrive - Lab` 和 `Baker - Test.exe` 中的独立连字符可保留。
+遇到双引号、`.exe/` 或空白后另起的 `-x`、`./helpers`、`..\helpers` 等参数迹象时，舍弃这一侧，不从参数取尾名。
+
+只凭文本无法区分合法路径 `/opt/Tools Lab/Baker.exe` 与命令 `/opt/Tools` 加参数 `Lab/Baker.exe`。如果来源可能混入这种命令行，先核实字段含义再归因。
 
 ## 在受信 Node 进程内测量
 

@@ -44,7 +44,10 @@ test("JR 预览和非法输入零读取；结果、进度与失败回执不带�
   let now = 1700000000000;
   t.mock.method(Date, "now", () => now);
   // 摘要只计行；不应因为受信观测才使用的字段无效而失败。
-  const raw = json({ connections: [{ chains: ["FixtureChain"] }, { id: "FixtureID", chains: 42 }], uploadTotal: 0 });
+  const raw = json({ connections: [
+    { chains: ["FixtureChain"], metadata: { process: "FixtureApp.exe", processPath: "C:\\FixtureDir\\Other.exe" } },
+    { id: "FixtureID", chains: 42 },
+  ], uploadTotal: 0 });
   io.respond = () => raw.slice(0, -1);
   const summary = run("summary");
   await turn();
@@ -153,6 +156,174 @@ test("慢读共享五秒；快读超时后只复用管道名，坏行保留总�
   await connectionReader()();
   assert.equal(io.identities, 3);
   assert.deepEqual(io.requests.slice(2), Array(6).fill(get("/connections")));
+});
+
+function serveFrame(io: ReturnType<typeof lab>, sample: unknown) {
+  io.respond = path => {
+    if (path === "/providers/proxies") return json({ providers: {} });
+    if (path === "/proxies") return json({ proxies: {} });
+    if (path === "/connections") return json(sample);
+    throw Error("unexpected request");
+  };
+}
+
+test("同帧两份进程名证据互不遮盖；异常只影响该字段，快慢读保留相同的流量和次序", async t => {
+  const io = lab(t);
+  const { withProcessEvidence } = await import("../observe.ts");
+  const present = (name: string) => ({ state: "present", name });
+  const missing = { state: "missing", name: null };
+  const bad = { state: "invalid", name: null };
+  const alpha = present("Alpha.exe");
+  const beta = present("Beta.exe");
+  const baker = present("Baker.exe");
+  const spaced = present("Baker - Test.exe");
+  const path = "C:\\FixtureDir\\Beta.exe";
+  const cases = [
+    [{ process: "Beta.exe", processPath: path }, beta, beta],
+    [{ process: "Alpha.exe", processPath: path }, alpha, beta],
+    [{ process: "BETA.EXE", processPath: path }, present("BETA.EXE"), beta],
+    [{ process: "Alpha.exe" }, alpha, missing],
+    [{ processPath: path }, missing, beta],
+    [{ process: " Alpha.exe ", processPath: "/FixtureDir/Beta.exe" }, alpha, beta],
+    [{ process: " UnKnOwN ", processPath: path }, missing, beta],
+    [{ process: "Alpha.exe", processPath: "/FixtureDir/unknown" }, alpha, missing],
+    [{ process: 42, processPath: path }, bad, beta],
+    [{ process: "Alpha.exe", processPath: ["FixturePath"] }, alpha, bad],
+    [{ process: {}, processPath: false }, bad, bad],
+    [{ process: path, processPath: "D:/Program Files/FixtureDir/My App.exe" }, bad, present("My App.exe")],
+    [{ process: "Alpha.exe --FixtureArg", processPath: "\\\\FixtureServer\\share\\Beta.exe" }, bad, beta],
+    [{ process: "Able.exe", processPath: "C:\\Users\\Demo\\OneDrive - Lab\\Baker.exe" }, present("Able.exe"), baker],
+    [{ process: "Baker - Test.exe", processPath: "C:/FixtureDir/Baker - Test.exe" }, spaced, spaced],
+    [{ process: "Baker.exe", processPath: "/usr/bin/env ./helpers/Baker.exe" }, baker, bad],
+    [{ process: "Baker.exe", processPath: "C:\\Windows\\System32\\cmd.exe/c .\\helpers\\Baker.exe" }, baker, bad],
+    [{ process: "  ", processPath: null }, missing, missing],
+  ] as const;
+  const hosts = { host: "app.example", sniffHost: "sni.example" };
+  const network = { network: "tcp", destinationIP: "192.0.2.1" };
+  const flow = { id: "flow", start: "time", chains: ["leaf", "group"], rule: "Domain", rulePayload: "app.example" };
+  const connections = cases.map(([names], index) => ({
+    ...flow, upload: index, download: 0, metadata: { ...hosts, ...network, ...names },
+  }));
+  serveFrame(io, { ...frame, connections });
+  const slow = (await withProcessEvidence.readController(t.signal)).connections;
+  const fast = await withProcessEvidence.connectionReader()(t.signal);
+  for (const sample of [slow, fast]) {
+    assert.deepEqual(sample, {
+      ...frame, connections: cases.map(([, fromProcess, fromPath], index) => ({
+        ...flow, upload: index, download: 0, otherFieldsValid: true,
+        metadata: { ...hosts, fromProcess, fromPath, ...(sample === slow ? network : {}) },
+      })),
+    });
+    assert.doesNotMatch(JSON.stringify(sample), /Fixture/);
+  }
+  assert.deepEqual(io.requests, ["/providers/proxies", "/proxies", "/connections", "/connections"].map(get));
+  assert.equal(io.identities, 2);
+});
+
+test("进程证据拒绝相对路径、URL 和命令行；默认投影仍只在缺名时回退", async t => {
+  const io = lab(t);
+  const { readController, connectionReader, withProcessEvidence } = await import("../observe.ts");
+  const paths = [
+    "FixtureDir/Beta.exe", "C:Beta.exe", "https://FixtureHost/Beta.exe", "file:///FixtureDir/Beta.exe",
+    "C:\\FixtureDir\\Alpha.exe --out=Beta.exe", '"/FixtureDir/Alpha.exe" Beta.exe', "/FixtureDir/Alpha.exe /Beta.exe",
+    "/usr/bin/runner ../helpers/Beta.exe", "/usr/bin/runner -x helpers/Beta.exe", "C:/FixtureDir/tool.exe/c helpers/Beta.exe",
+    "C:/FixtureDir/", "/FixtureDir/..",
+  ];
+  serveFrame(io, { ...frame, connections: paths.map(processPath => ({ metadata: { processPath } })) });
+  for (const sample of [(await withProcessEvidence.readController()).connections, await withProcessEvidence.connectionReader()()]) {
+    assert.equal(sample.connections.length, paths.length);
+    for (const row of sample.connections) assert.deepEqual(row?.metadata?.fromPath, { state: "invalid", name: null });
+    assert.doesNotMatch(JSON.stringify(sample), /Fixture/);
+  }
+
+  serveFrame(io, { ...frame, connections: [
+    { id: "relative", metadata: { processPath: paths[0] } },
+    { id: "conflict", metadata: { process: "Alpha.exe", processPath: "C:/FixtureDir/Beta.exe" } },
+    { id: "name", metadata: { process: "Alpha.exe", processPath: {} } },
+    { id: "path", metadata: { process: [], processPath: "C:/FixtureDir/Beta.exe" } },
+    { id: "unknown", metadata: { process: "unknown", processPath: "C:/FixtureDir/Beta.exe" } },
+    { id: "unsafe", metadata: { process: "C:/FixtureDir/Beta.exe" } },
+    { id: "command", metadata: { processPath: "C:/FixtureDir/Beta.exe --FixtureArg" } },
+    { id: "argument", metadata: { processPath: "/usr/bin/env ./helpers/Baker.exe" } },
+    { id: "spaced", metadata: { process: "Baker - Test.exe" } },
+    { id: "directory", metadata: { processPath: "C:\\Users\\Demo\\OneDrive - Lab\\Baker.exe" } },
+    { id: "relative-error", metadata: { process: 42, processPath: paths[0] } },
+  ] });
+  for (const sample of [(await readController()).connections, await connectionReader()()]) {
+    assert.deepEqual(sample.connections.map(row => [row?.id, row?.metadata?.process, row?.metadata?.processPath]), [
+      ["relative", null, "Beta.exe"], ["conflict", "Alpha.exe", null],
+      ["name", "Alpha.exe", null], ["path", null, "Beta.exe"],
+      ["unknown", "unknown", null], ["unsafe", null, null], ["command", null, null],
+      ["argument", null, null], ["spaced", "Baker - Test.exe", null], ["directory", null, "Baker.exe"],
+      ["relative-error", null, null],
+    ]);
+    assert.doesNotMatch(JSON.stringify(sample), /Fixture/);
+  }
+});
+
+test("默认快帧只在其余字段正常时恢复名称类型错误的行", async t => {
+  const io = lab(t);
+  const { connectionReader, withProcessEvidence } = await import("../observe.ts");
+  const flow = { id: "flow", start: "time", chains: ["leaf"], upload: 0, download: 3 };
+  const path = { process: 42, processPath: "C:/FixtureDir/Baker.exe" };
+  const name = { process: "Baker.exe", processPath: [] };
+  const connections = [
+    { ...flow, metadata: path },
+    { ...flow, metadata: { ...path, network: {} } },
+    { ...flow, metadata: { ...path, destinationIP: [] } },
+    { ...flow, metadata: { ...name, network: {} } },
+    { ...flow, metadata: name, upload: -1 },
+    { ...flow, metadata: { ...name, network: "tcp", destinationIP: null } },
+  ];
+  serveFrame(io, { ...frame, connections });
+  const legacy = await connectionReader()();
+  assert.deepEqual(legacy.connections.map(row => row && [row.metadata?.process, row.metadata?.processPath]), [
+    [null, "Baker.exe"], null, null, null, null, ["Baker.exe", null],
+  ]);
+  const sample = await withProcessEvidence.connectionReader()();
+  assert.deepEqual(sample.connections.map(row => row?.otherFieldsValid), [true, false, false, false, false, true]);
+  assert.partialDeepStrictEqual(sample.connections[1], { ...flow, metadata: { fromPath: { name: "Baker.exe" } } });
+  for (const result of [legacy, sample]) assert.deepEqual([result.uploadTotal, result.downloadTotal], [0, 8]);
+});
+
+test("快帧裁剪网络字段前区分缺项与类型错误；坏计数不变成零或可归因流量", async t => {
+  const io = lab(t);
+  const { withProcessEvidence } = await import("../observe.ts");
+  const read = withProcessEvidence.connectionReader();
+  const metadata = { process: "Alpha.exe", host: "app.example" };
+  const row = { id: "flow", upload: 0, download: 3, metadata };
+  const badNetwork = { ...row, metadata: { ...metadata, network: { data: "FixtureNetwork" } } };
+  const badIP = { ...row, metadata: { ...metadata, destinationIP: ["FixtureIP"] } };
+  const badCount = { ...row, download: -1 };
+  const badHost = { ...row, metadata: { ...metadata, host: {} } };
+  serveFrame(io, { ...frame, connections: [row, badNetwork, badIP, badCount, badHost, { metadata }, null] });
+  const sample = await read();
+  assert.deepEqual([sample.uploadTotal, sample.downloadTotal], [0, 8]);
+  assert.deepEqual(sample.connections.map(item => item && [
+    item.otherFieldsValid, item.id, item.upload, item.download, item.metadata?.fromProcess.name,
+  ]), [
+    [true, "flow", 0, 3, "Alpha.exe"], [false, "flow", 0, 3, "Alpha.exe"], [false, "flow", 0, 3, "Alpha.exe"],
+    [false, null, null, null, "Alpha.exe"], null, [true, null, null, null, "Alpha.exe"], null,
+  ]);
+  assert.doesNotMatch(JSON.stringify(sample), /Fixture/);
+  for (const broken of [badNetwork, badIP, badCount, badHost, null]) {
+    serveFrame(io, { ...frame, connections: [broken] });
+    await assert.rejects(withProcessEvidence.readController(), error => {
+      assert(error instanceof Error && "code" in error);
+      assert.equal(error.code, invalid.code);
+      assert.doesNotMatch(inspect(error), /Fixture/);
+      return true;
+    });
+  }
+  serveFrame(io, { connections: [row], uploadTotal: 0 });
+  const slow = (await withProcessEvidence.readController()).connections;
+  assert.deepEqual([slow.uploadTotal, slow.downloadTotal], [0, null]);
+  await assert.rejects(read(), invalid);
+  for (const badFrame of [{ uploadTotal: 0, downloadTotal: 1 }, { ...frame, uploadTotal: 0.5 }]) {
+    serveFrame(io, badFrame);
+    await assert.rejects(read(), invalid);
+    await assert.rejects(withProcessEvidence.readController(), invalid);
+  }
 });
 
 test("预取消零 I/O；身份在途和已收到部分正文时取消都释放资源，不回显原因", async t => {

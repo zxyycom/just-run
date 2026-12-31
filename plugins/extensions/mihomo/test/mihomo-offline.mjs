@@ -13,10 +13,12 @@ io.respond = path => {
   if (path === delayPath) return json({ delay: 27 });
   if (path === "/?format=json") return json("FixtureExit");
   if (path !== "/connections") throw Error("unexpected request");
-  return json({ connections: [{ id: "FixtureID" }, {}], uploadTotal: 0, downloadTotal: mode === "plain" ? 9 : null });
+  const metadata = { process: "FixtureAlpha.exe", processPath: "C:/FixtureDir/FixtureBeta.exe", network: "tcp" };
+  return json({ connections: [{ id: "FixtureID", metadata }, {}], uploadTotal: 0, downloadTotal: mode === "plain" ? 9 : null });
 };
 process.on("exit", () => {
-  const paths = mode === "plain" ? ["/providers/proxies", "/proxies", "/connections", "/connections", "/configs"]
+  const observation = ["/providers/proxies", "/proxies", "/connections", "/connections"];
+  const paths = mode === "plain" ? [...observation, ...observation, "/configs"]
     : mode === "none" ? [] : ["/connections"];
   const expected = paths.map(path => "GET " + path + " HTTP/1.1");
   if (mode === "plain") expected.push(
@@ -25,7 +27,7 @@ process.on("exit", () => {
   try {
     io.verify();
     assert.deepEqual(io.requests, expected);
-    assert.equal(io.identities, mode === "plain" ? 4 : paths.length);
+    assert.equal(io.identities, mode === "plain" ? 6 : paths.length);
     assert.equal(io.tls, mode === "plain" ? 1 : 0);
   } catch (error) {
     // CLI 拒绝输入或访问时本来就退出 1，夹具失败必须另报。

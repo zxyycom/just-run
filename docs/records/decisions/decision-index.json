@@ -126,7 +126,8 @@
       "261231-correlate-system-one-attempts-locally": "sha256:60a85e5b5aafe20cd09a6061acf36ad6d8188d1137b49075d2f65f5442625357",
       "261231-measure-system-one-expanded-inputs": "sha256:7620562ebbcbfe0b95216e3bdfe0e6d2eea19980890de377cfe53641e238852e",
       "261231-resume-hosted-batch-events": "sha256:76b1d1a0820efc1196a6a423100defacf2792aa3575e9a1d18bd1b4b485c0aee",
-      "261231-separate-mihomo-process-evidence-from-attribution": "sha256:d13082c2a5dfffba3711c48b3cfd4f1e97b1742e5be3b46231903c41c7d5f519"
+      "261231-separate-mihomo-process-evidence-from-attribution": "sha256:1f42660dbf3e07f0a48b605306edcb2d8f98afc10e93e5701923f13ccd8dd7c9",
+      "261231-verify-mihomo-original-connection-before-send": "sha256:3848ec1a067f98abfb7ba15503c7fe76ff8fb584414b713aa0ef492ab46eb0c0"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -2226,7 +2227,24 @@
       "createdAt": "2026-12-31T08:31:25Z",
       "purpose": "让应用区分名称冲突和依据不足，同时保留可用的流量计数",
       "background": "缺名回退会遮住来源冲突，快帧省略网络字段还可能掩盖影响归因的异常",
-      "decision": "在受信 Node 观测中按需提供两份名称依据，快帧裁剪前校验，默认入口保留回退，JR 只给连接摘要",
+      "decision": "受信 Node 应用选用两份名称依据时，快帧在裁剪前校验网络字段；默认入口保留回退，JR 只给连接摘要",
+      "tags": [
+        "compatibility",
+        "mihomo",
+        "plugins"
+      ],
+      "relations": []
+    },
+    "261231-verify-mihomo-original-connection-before-send": {
+      "name": "verify-mihomo-original-connection-before-send",
+      "sourcePath": "261231-verify-mihomo-original-connection-before-send.md",
+      "title": "Mihomo 只核对本次请求的原连接，发送前由应用决定归属与放行",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-31T09:33:21Z",
+      "purpose": "让受信应用在发送前分清何时只是缺少归属依据，何时必须停止操作",
+      "background": "另一次测量不能证明原连接的归属，旧出口查询又可能静默忽略追加的核验策略",
+      "decision": "受信 Node 应用显式选择本机核验，按实走链或未知决定是否发送；父取消、权限拒绝或原连接失效时停止",
       "tags": [
         "compatibility",
         "mihomo",

@@ -117,8 +117,10 @@ node ./test.install.mjs --dir ./app
   当时的[回退用例](../../../plugins/extensions/mihomo/test/mihomo.test.ts)接受相对路径尾名，直接收紧会改变旧调用的结果。
   后续[保留默认回退，另按需提供两份依据](../decisions/261231-separate-mihomo-process-evidence-from-attribution.md)，后者只从合格的绝对路径取尾名。
 - [#18](https://github.com/zxyycom/just-run/issues/18) 是新能力。当前选组或事后快照不能证明单次请求的归属。
-  仅在受信 Node 调用方显式选择时提供发送前核验，证据不唯一则未知；继续还是停止由调用方决定。
-  不改变[现有两参数调用](../../../plugins/extensions/mihomo/measure.ts)，不扩充 JR 摘要。只用模拟输入验证默认零额外读取、严格拒绝时零业务请求、子超时和父取消的区别。
+  当时建议仅在受信 Node 调用方显式选择时提供发送前核验，证据不唯一则未知；继续还是停止由调用方决定。
+  保留[两参数调用](../../../plugins/extensions/mihomo/measure.ts)和 JR 摘要，只用模拟输入验证默认零额外读取、严格拒绝时零业务请求、子超时和父取消的区别。
+
+  后续[另设具名入口核对原连接](../decisions/261231-verify-mihomo-original-connection-before-send.md)，避免旧实现忽略追加的策略。父取消和权限拒绝都须停止，不属于可放行的未知。
 
 ## 验证边界
 

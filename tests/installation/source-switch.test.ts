@@ -179,6 +179,25 @@ test("换源预览不为纯动作依赖读取目录源配置，仍核对动作�
   await assert.rejects(manage("switch-source", args), /最终名称冲突 helper\.mark/);
 });
 
+test("同名同版同内容换源：stamp 改指新目录，未链接的 unused 不建链", async t => {
+  const { a, b, ready, verify, link } = await fixture(t);
+  await fs.cp(dirname(a), dirname(b), { recursive: true });
+  const args = await ready();
+  const preview = await manage("switch-source", args);
+  assert("token" in preview);
+  assert.partialDeepStrictEqual(preview, {
+    before: { source: a }, after: { source: b, directory: dirname(args.candidate) },
+    links: [{ name: "stamp", action: "retarget" }, { name: "unused", action: "none" }],
+  });
+  assert.notEqual(preview.before.directory, preview.after.directory);
+  // 副本仍输出 A，必须看新进程实际启动的文件才能识别旧直链。
+  verify("A", preview.before.directory, ["stamp"]);
+  await manage("switch-source", { ...args, confirm: preview.token });
+  assert.equal((await globalPins())[alias].source, b);
+  verify("A", dirname(args.candidate), ["stamp"]);
+  assert(!existsSync(link("unused")));
+});
+
 test("具名源同版不同制品：保留 use 冲突，切回原别名、约束和曾撤掉的直链", async t => {
   const { name, manifest, ready, verify, link, file } = await fixture(t, true);
   await assert.rejects(manage("use", { target: name, source: "second" }), /冲突/);

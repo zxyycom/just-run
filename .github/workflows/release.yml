@@ -28,8 +28,7 @@ jobs:
           fetch-depth: 2
           submodules: recursive
           persist-credentials: false
-      - &node
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '24.18.0'
           package-manager-cache: false
@@ -114,77 +113,31 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  windows:
-    needs: build
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    outputs:
-      artifact-id: ${{ steps.verified.outputs.artifact-id }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          sparse-checkout: /tests/distribution/source-switch.integration.ts
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - *node
-      - &require-id
-        name: Require a single original artifact ID before download
-        shell: bash
-        env:
-          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
-        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
-      - &download
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
-          path: candidate
-          merge-multiple: true
-      - *verify
-      - name: Install from the single file, check JR and exercise source switching
-        id: verified
-        shell: bash
-        env:
-          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
-          VERSION: ${{ needs.build.outputs.version }}
-          JR_HOME: ${{ runner.temp }}/jr-home
-          JR_INVOKED_AS: global-jr
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/standalone"
-          cp candidate/just-run.install.mjs "$RUNNER_TEMP/standalone/"
-          cd "$RUNNER_TEMP/standalone"
-          node --no-global-search-paths just-run.install.mjs --dir "$RUNNER_TEMP/installed"
-          cd "$RUNNER_TEMP/installed"
-          node -e 'require("node:assert/strict").equal(require("./manifest.json").identity.version, process.env.VERSION)'
-          cmp just-run.min.mjs "$GITHUB_WORKSPACE/candidate/just-run.min.mjs"
-          node --no-global-search-paths just-run.min.mjs check
-          node --no-global-search-paths just-run.min.mjs settings --help | grep -F 'global-jr settings'
-          node --no-global-search-paths "$GITHUB_WORKSPACE/tests/distribution/source-switch.integration.ts" ./just-run.min.mjs
-          echo "artifact-id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
-      - *verify
-
   publish:
     if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, windows]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - *require-id
-      - *download
+      - name: Require a single original artifact ID before download
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: candidate
+          merge-multiple: true
       - *verify
       - name: Verify and publish without replacing assets
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           ASSETS: ${{ needs.build.outputs.assets }}
-          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
-          VERIFIED_ID: ${{ needs.windows.outputs.artifact-id }}
         run: |
           set -euo pipefail
-          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$ARTIFACT_ID" == "$VERIFIED_ID" ]]
           tag="v$VERSION"
           [[ "$GITHUB_REF_NAME" == "$tag" ]]
           repo="repos/$GITHUB_REPOSITORY"

@@ -86,13 +86,14 @@ node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.t
 全局声明已指定来源时，`use` 应拒绝冲突的来源。要换源，复跑 [`switch-source`](../../plugins/install/docs/releases.md#更换发行源)：
 
 - **源码**：[`node --test tests/installation/source-switch.test.ts`](../../tests/installation/source-switch.test.ts)。预览不执行项目代码；确认换源、切回后，新进程运行 `stamp` 应分别命中 B、A。
-  注入撤链、写声明或锁、建链故障，核对原件和权限。遇并发替换应保留外来文件，按未恢复路径[核对换源记录](../../plugins/install/docs/dependencies.md#核对换源记录)。
+  - 同名同版同内容的对照中，`stamp` 换源前后都返回 `source: "A"`。新进程的 `entry` 应改指 B 候选目录中的 `main.mjs`，`unused` 仍未建链。
+  - 注入撤链、写声明或锁、建链故障，核对原件和权限。遇并发替换应保留外来文件，按未恢复路径[核对换源记录](../../plugins/install/docs/dependencies.md#核对换源记录)。
 - **安装版**：[`node tests/distribution/tool-actions.integration.ts dist`](../../tests/distribution/tool-actions.integration.ts)（[独占的完整构建目录](../development/build.md#独立构建-just-run) `dist`、Bun、pnpm 11.9.0、tar）。
   同版异源时，`$manage.switchSource` 预览，CLI 确认，`$manage.deps` 应指向新源和候选目录。
-- **离线包试装后**：[`node tests/distribution/source-switch.integration.ts "<安装版 just-run.min.mjs>"`](../../tests/distribution/source-switch.integration.ts)。
-  B 缺入口清单时保留 A；同版同内容的 A → B → A 中，`jr-magpie`、`system-one` 两次改指，`object` 始终不建直链。
 - **[受管部署](#复跑受管入口集成测试)**：换源、切回后，`global-jr deps just-run` 的来源和版本应分别对应 0.3.0、0.4.0。
   两次 `default.json` 原文都不变，`global-jr check` 的 `jr` 和 `entry` 都应对应初始 0.4.0 宿主。
+
+这些回归只核对合成场景。使用者能否从预览判断自己的短命令会指向哪里，要看[实际使用反馈](../development/contributing.md#维护者如何处理和回复)。
 
 ### 核对受管入口
 

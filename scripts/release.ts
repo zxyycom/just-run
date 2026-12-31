@@ -102,7 +102,7 @@ async function candidate(input: Record<string, Json>, ctx: Context, directory: s
   if (!object(digests) || batch.files.some(file => typeof digests[file] !== "string")) {
     throw new Error("builder.checksums：缺少附件摘要");
   }
-  // 把首次生成的清单摘要交给工作流，后续消费与跨平台试装都以此为准。
+  // 把首次生成的清单摘要交给工作流，用于消费前后和正式发布前复核原件。
   const manifest = "SHA256SUMS.txt";
   const sumsHash = await fileSha256(join(assets, manifest));
   execFileSync(process.execPath, ["tests/distribution/release-assets.integration.ts", assets, version], {

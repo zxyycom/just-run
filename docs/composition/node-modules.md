@@ -17,7 +17,8 @@
 
 - **正式件**：从 [zxyycom/just-run 发行页](https://github.com/zxyycom/just-run/releases)选择 `vX.Y.Z`，核对标签指向的提交。未发布或未列出目标包时，没有该版正式件。
   仅在已发布时可用 `https://github.com/zxyycom/just-run/releases/download/<标签>/<文件名>`。
-- **只试候选**：获准后从该仓库指定提交的 Release JR 手动预演中，核对运行 ID、Linux 和 Windows 验收结果及制品 ID，取 `jr-candidate-<运行 ID>` 并解压。预演不会发布，临时制品会过期。
+- **只试候选**：获准后，在该仓库找到指定提交的 Release JR 手动预演，核对运行 ID，确认 Linux 上的 `build` 成功、`publish` 跳过。
+  按该次构建的制品 ID 取得 `jr-candidate-<运行 ID>`，解压后应恰有六件附件和一份 `SHA256SUMS.txt`。临时制品会过期，不是正式版。
 
 取同批 `SHA256SUMS.txt` 和所选附件。以清单里的实际文件名为准，不要把 JR 版本套给另外两包。
 

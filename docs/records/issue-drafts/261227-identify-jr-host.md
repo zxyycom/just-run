@@ -1,6 +1,6 @@
 # JR 的版本要求、启动选择与实际宿主
 
-状态：#20 已落地；#21 已接入受管入口；#22 已支持只换默认版 · 更新：2026-12-30
+状态：#20 已落地；#21 已接入受管入口；#22 已分别支持切换默认版和全局发行别名换源 · 更新：2026-12-31
 
 ## 起因与关键对照
 
@@ -30,11 +30,14 @@ Change `improve-jr-through-user-trials` 的[三轮复验](../investigations/2612
 
 ### [#22](https://github.com/zxyycom/just-run/issues/22)：切换后哪些调用会变？
 
-[切换和回退只更新默认引用](../decisions/261230-switch-only-default-jr.md)。受管全局入口、未指定宿主的项目和显式跟随的短命令使用新默认版。
-按锁或范围选版的项目、固定链接和发行直链沿用各自选择。新增候选可能改变范围项目，须单独预览和确认。
+先交付的是[只更新默认引用的切换与回退](../decisions/261230-switch-only-default-jr.md)。受管全局入口、未指定宿主的项目和显式跟随的短命令使用新默认版。
+按锁或范围选版的项目、固定链接和发行直链沿用各自选择。把候选宿主加入自动选版集合可能改变范围项目的选择，须单独预览和确认。
 
-[安装管理](../decisions/261230-serialize-global-install-writes.md)负责换绑和链接重建，在绑定生效后再发布新版直链，见[跨进程对照](../investigations/261230-managed-switch-isolation.md#跨进程对照)。
-[共享服务](../decisions/261219-anchor-shared-host-at-global-installation.md)沿用该 Home 的全局发行绑定。
+当时，全局别名要从已声明的发行源 A 改到 B，还得先移除再启用。若启用失败，旧命令已被撤下。
+Change `recover-global-source-switch` 让安装方列出实际影响，由用户分别确认[换源和切回](../decisions/261231-confirm-global-release-source-switches.md)。即使同名同版，新进程也应能核对到 B 的制品，切回后再看到 A。
+
+安装方在[绑定生效后再发布直链](../decisions/261230-serialize-global-install-writes.md)，期间允许短暂无链，见[跨进程对照](../investigations/261230-managed-switch-isolation.md#跨进程对照)。
+更换 JR 发行源可能影响[共享服务](../decisions/261219-anchor-shared-host-at-global-installation.md)下次启动选用的宿主，不改变受管默认版或运行中的服务。切回不恢复业务数据。
 
 ### 切换前哪些短命令已经受影响？
 

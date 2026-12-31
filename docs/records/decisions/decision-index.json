@@ -122,7 +122,9 @@
       "261230-switch-only-default-jr": "sha256:d8de9e74de56fbb5dd8de72245c329198a0b474726dde7434b29cf1fdf845304",
       "261230-try-from-the-users-starting-point": "sha256:0600d6d28147048894563be1e41c2eee786bad3e38fc86c135df4c2725871a98",
       "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef",
-      "261231-correlate-system-one-attempts-locally": "sha256:017f3c0275adb923b1e54fc87b22c31be9e910e7d71f86dd2ace6e6779bc13f5",
+      "261231-confirm-global-release-source-switches": "sha256:f0a7113449b7e3958d791d586724a889517c9d8e13177abdf416a18058085303",
+      "261231-correlate-system-one-attempts-locally": "sha256:60a85e5b5aafe20cd09a6061acf36ad6d8188d1137b49075d2f65f5442625357",
+      "261231-measure-system-one-expanded-inputs": "sha256:7620562ebbcbfe0b95216e3bdfe0e6d2eea19980890de377cfe53641e238852e",
       "261231-resume-hosted-batch-events": "sha256:76b1d1a0820efc1196a6a423100defacf2792aa3575e9a1d18bd1b4b485c0aee",
       "261231-separate-mihomo-process-evidence-from-attribution": "sha256:d13082c2a5dfffba3711c48b3cfd4f1e97b1742e5be3b46231903c41c7d5f519"
     },
@@ -2150,6 +2152,22 @@
       ],
       "relations": []
     },
+    "261231-confirm-global-release-source-switches": {
+      "name": "confirm-global-release-source-switches",
+      "sourcePath": "261231-confirm-global-release-source-switches.md",
+      "title": "全局发行别名换源和切回都须按实际影响确认",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-31T09:14:09Z",
+      "purpose": "让用户知道哪些命令会改用另一来源，失败时能核对原件，切回时保留后续改动",
+      "background": "同名同版的制品也可能来自不同提供方，先移除再启用会提前撤下旧命令，整份还原又会覆盖后来的选择",
+      "decision": "安装方分开准备和只读预览，在锁内重验来源与链接变更；失败只撤销能核实的写入，成功后切回另行确认",
+      "tags": [
+        "installation",
+        "recovery"
+      ],
+      "relations": []
+    },
     "261231-correlate-system-one-attempts-locally": {
       "name": "correlate-system-one-attempts-locally",
       "sourcePath": "261231-correlate-system-one-attempts-locally.md",
@@ -2160,6 +2178,22 @@
       "purpose": "同题并发或回执丢失时，调用方仍能查回已记录的那次尝试",
       "background": "相同输入可能对应多次发送，回包顺序不可靠，写库时才生成的行号也无法事先保存",
       "decision": "调用方可逐次提供随机号，只关联详细结果和所选统计目标；重号保留各笔，查重和外部受理另行核对",
+      "tags": [
+        "plugins",
+        "system-one"
+      ],
+      "relations": []
+    },
+    "261231-measure-system-one-expanded-inputs": {
+      "name": "measure-system-one-expanded-inputs",
+      "sourcePath": "261231-measure-system-one-expanded-inputs.md",
+      "title": "System One 按展开后的实际输入计量，题单分组留给调用方",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-31T09:14:09Z",
+      "purpose": "让调用方分辨文字和附件各自对输入量的影响，比较同组的多次尝试",
+      "background": "拆题会重复文字，请求正文还含结构和附件编码，等长也不能证明是同一题单",
+      "decision": "详细媒体预检和发送统计分别计量展开文字与原始附件，区分未测与零；调用方按尝试号在本地分组",
       "tags": [
         "plugins",
         "system-one"

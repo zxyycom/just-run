@@ -352,8 +352,8 @@ async function start(
   const batches = new Map(saved?.batches.map(batch => [batch.id, batch]));
   const executions = new Map<string, HostedItem>();
   const positions = new Map<string, HostedItem>();
-  // 终态项只读：任务与结果由宿主持有，查询交付副本，重跑创建新项。清理后不再保留旧行。
-  const settledRows = new WeakMap<object, string | null>();
+  // 终态项和事件只读，查询交付副本，重跑创建新项。弱引用不延长清理、轮转后旧行的寿命。
+  const immutableRows = new WeakMap<object, string | null>();
   // 仅用于识别整批首次结算，避免每结束一项就重扫整批。重开时从托管项重建。
   const remaining = new WeakMap<Batch, number>();
   const controls = new Map(saved?.controls.map(command => [command.id, command]));
@@ -361,7 +361,7 @@ async function start(
     let pending = 0;
     for (const item of batch.items) {
       if (unsettled(item)) pending++;
-      else settledRows.set(item, null);
+      else immutableRows.set(item, null);
       const at = position(batch.id, item.task.id);
       if (executions.has(item.executionId) || positions.has(at)) throw new Error("托管执行引用或位置重复：" + at);
       const entry = { batch, item };
@@ -655,7 +655,7 @@ async function start(
           && (scheduler.hasBlocks || data.scheduler.pausedLimits.length > 0));
         bindingsChanged();
       }
-      const snapshot = prepareSnapshot(data, previous, settledRows);
+      const snapshot = prepareSnapshot(data, previous, immutableRows);
       previous = snapshot;
       const { checksum } = snapshot;
       if (checksum === persisted && kind !== "idle") return await writing;
@@ -828,7 +828,7 @@ async function start(
         if (!left) events.record("settled", batch);
       }
       delete item.stopping;
-      settledRows.set(item, null);
+      immutableRows.set(item, null);
       if (unresolved.size) unresolved.delete(position(batch.id, item.task.id));
       unavailable.delete(item);
       deferred.delete(item);
@@ -1250,7 +1250,7 @@ async function start(
     batches.delete(id);
     events.record("removed", batch);
     for (const item of batch.items) {
-      settledRows.delete(item);
+      immutableRows.delete(item);
       executions.delete(item.executionId);
       positions.delete(position(id, item.task.id));
     }

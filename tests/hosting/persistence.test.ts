@@ -7,7 +7,7 @@ import { openHost } from "../../plugins/service/host/host.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";
 import { openStore, prepareSnapshot } from "../../plugins/service/state/store.ts";
-import { complete } from "../../plugins/service/state/snapshot.ts";
+import { changes, complete, replay } from "../../plugins/service/state/snapshot.ts";
 import { State } from "../../vendor/scheduler-core/src/state.ts";
 import { waitForReceipt, type Host } from "../support/host.ts";
 import { prepareOrders } from "./orders.ts";
@@ -113,6 +113,33 @@ test("连续增量恢复原调用和在途票，已完成项不重跑，按原�
   assert.equal(await orders.history(), after, "重放不应联系上游");
   const restored = await readSnapshot(orders.captured.state);
   assert.deepEqual(tickets(restored), tickets(full));
+});
+
+test("事件窗增长和轮转时不索引无关结果，复用旧事件编码后仍按原行号回放", t => {
+  const log = createBatchEvents(undefined, 2);
+  const batch = { id: "B", submissionId: "second" };
+  const current = { status: "held" };
+  const batches = [{ id: "A", items: [{ result: "无关历史" }] }, { id: "B", items: [current] }];
+  const cache = new WeakMap<object, string | null>();
+  log.record("accepted", batch);
+  let before = prepareSnapshot({ batchEvents: log.snapshot(), batches }, undefined, cache);
+  for (const kind of ["activated", "settled"] as const) {
+    const kept = log.snapshot().items.at(-1);
+    log.record(kind, batch);
+    current.status = kind;
+    const data = { batchEvents: log.snapshot(), batches };
+    const encoded = t.mock.method(JSON, "stringify");
+    const after = prepareSnapshot(data, before, cache);
+    const indexed = t.mock.method(Map.prototype, "set");
+    const parts = changes(before, after);
+    t.mock.restoreAll();
+    const restored = replay(before, { parts, checksum: after.checksum });
+    assert.deepEqual(restored.rows, after.rows);
+    assert.equal(restored.rows.join(""), JSON.stringify(data));
+    assert(!indexed.mock.calls.some(({ arguments: [key] }) => typeof key === "string" && key.includes("无关历史")));
+    assert(!encoded.mock.calls.some(({ arguments: [row] }) => row === kept));
+    before = after;
+  }
 });
 
 test("满窗后进度和结算不重写整窗，合并检查点前后都能从淘汰前沿续读", async () => {

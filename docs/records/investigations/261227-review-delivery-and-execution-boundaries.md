@@ -114,7 +114,8 @@ node ./test.install.mjs --dir ./app
 
 - [#17](https://github.com/zxyycom/just-run/issues/17) 是现有投影的信息损失。[快慢帧](../../../plugins/extensions/mihomo/frames.ts)都应独立保留合格的进程名和路径尾名，单个名称异常不丢有效计数和行序。
   区分缺失和类型异常，不能因为快帧省略字段而抹去异常。应用分类和冲突处理归调用方。
-  [旧测试](../../../plugins/extensions/mihomo/test/mihomo.test.ts)接受相对路径尾名，与新期望不同，须明确迁移，不能声称完全兼容。
+  当时的[回退用例](../../../plugins/extensions/mihomo/test/mihomo.test.ts)接受相对路径尾名，直接收紧会改变旧调用的结果。
+  后续[保留默认回退，另按需提供两份依据](../decisions/261231-separate-mihomo-process-evidence-from-attribution.md)，后者只从合格的绝对路径取尾名。
 - [#18](https://github.com/zxyycom/just-run/issues/18) 是新能力。当前选组或事后快照不能证明单次请求的归属。
   仅在受信 Node 调用方显式选择时提供发送前核验，证据不唯一则未知；继续还是停止由调用方决定。
   不改变[现有两参数调用](../../../plugins/extensions/mihomo/measure.ts)，不扩充 JR 摘要。只用模拟输入验证默认零额外读取、严格拒绝时零业务请求、子超时和父取消的区别。

@@ -122,7 +122,9 @@
       "261230-switch-only-default-jr": "sha256:d8de9e74de56fbb5dd8de72245c329198a0b474726dde7434b29cf1fdf845304",
       "261230-try-from-the-users-starting-point": "sha256:0600d6d28147048894563be1e41c2eee786bad3e38fc86c135df4c2725871a98",
       "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef",
-      "261231-resume-hosted-batch-events": "sha256:76b1d1a0820efc1196a6a423100defacf2792aa3575e9a1d18bd1b4b485c0aee"
+      "261231-correlate-system-one-attempts-locally": "sha256:017f3c0275adb923b1e54fc87b22c31be9e910e7d71f86dd2ace6e6779bc13f5",
+      "261231-resume-hosted-batch-events": "sha256:76b1d1a0820efc1196a6a423100defacf2792aa3575e9a1d18bd1b4b485c0aee",
+      "261231-separate-mihomo-process-evidence-from-attribution": "sha256:d13082c2a5dfffba3711c48b3cfd4f1e97b1742e5be3b46231903c41c7d5f519"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -2148,6 +2150,22 @@
       ],
       "relations": []
     },
+    "261231-correlate-system-one-attempts-locally": {
+      "name": "correlate-system-one-attempts-locally",
+      "sourcePath": "261231-correlate-system-one-attempts-locally.md",
+      "title": "System One 用调用方事先保存的尝试号关联回执与统计",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-31T08:31:25Z",
+      "purpose": "同题并发或回执丢失时，调用方仍能查回已记录的那次尝试",
+      "background": "相同输入可能对应多次发送，回包顺序不可靠，写库时才生成的行号也无法事先保存",
+      "decision": "调用方可逐次提供随机号，只关联详细结果和所选统计目标；重号保留各笔，查重和外部受理另行核对",
+      "tags": [
+        "plugins",
+        "system-one"
+      ],
+      "relations": []
+    },
     "261231-resume-hosted-batch-events": {
       "name": "resume-hosted-batch-events",
       "sourcePath": "261231-resume-hosted-batch-events.md",
@@ -2162,6 +2180,23 @@
         "events",
         "hosting",
         "persistence"
+      ],
+      "relations": []
+    },
+    "261231-separate-mihomo-process-evidence-from-attribution": {
+      "name": "separate-mihomo-process-evidence-from-attribution",
+      "sourcePath": "261231-separate-mihomo-process-evidence-from-attribution.md",
+      "title": "Mihomo 分别保留进程名和路径尾名，由受信应用判断流量归属",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-31T08:31:25Z",
+      "purpose": "让应用区分名称冲突和依据不足，同时保留可用的流量计数",
+      "background": "缺名回退会遮住来源冲突，快帧省略网络字段还可能掩盖影响归因的异常",
+      "decision": "在受信 Node 观测中按需提供两份名称依据，快帧裁剪前校验，默认入口保留回退，JR 只给连接摘要",
+      "tags": [
+        "compatibility",
+        "mihomo",
+        "plugins"
       ],
       "relations": []
     }

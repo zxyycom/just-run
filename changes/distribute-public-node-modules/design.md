@@ -7,7 +7,7 @@
 基线 `c2afe2f` 的[发行请求](../../requests/release.yaml)只把 Settings 列入同版组件，同时检查 Object Store 等插件对 Settings 的精确依赖。
 
 当时[发行脚本](../../scripts/release.ts)在暂存目录生成 ZIP、独立入口和离线包，验收前后核对摘要，成功才移交新目录。
-[工作流](../../.github/workflows/release.yml)只检查这三件和清单，Windows 和发布作业按制品 ID 下载；发布命令另列附件。
+[工作流](../../.github/workflows/release.yml)只检查这三件和清单，发布命令另列附件。
 
 三个插件都在[开发清单](../../scripts/dev-plugins.json)里。这能让作者按锁准备依赖，不能证明消费方可取得同一份包：
 
@@ -26,6 +26,8 @@
 ### Intended Change
 
 按[分发决策](../../docs/records/decisions/261231-distribute-public-node-modules.md)选定三包。[云端发行](../../docs/records/decisions/261225-publish-jr-from-a-cloud-workflow.md)负责从指定提交构建一次、验收和交接原件。
+
+按[云端验收边界](../../docs/records/decisions/261231-limit-jr-cloud-checks-to-linux.md)，Release JR 只在 Linux 构建和核验制品。不设 Windows 检查，包括试装、模拟、可选作业和转交其他远端。
 
 #### 七文件候选
 
@@ -73,9 +75,12 @@ JR 版本标识发行批次，不代替后两包[各自的版本](../../docs/rec
 - [发行脚本](../../scripts/release.ts)显式选包，不从开发清单推导。复用已有版本、构建和[摘要动作](../../plugins/build/release.ts)。
   核对实际归档的导出、依赖、声明和资源；摘要清单按文件名排序。验收后复查七文件集合、清单及验收前摘要，失败不交出目录。
 - 本地与工作流共用[候选验收](../../tests/distribution/release-assets.integration.ts)入口，保留原三件、升级失败恢复和随版 Settings 检查。传入本批原包，避免测试另建一份好包掩盖坏件。
-- 发行脚本交出首次生成的清单摘要 `sumsHash`。Linux 在[消费专项](../../tests/distribution/public-modules.integration.ts)前后按此摘要、实际包版本和六行清单核对原件。
-  Windows 和发布作业按单个制品 ID 下载，同样核对清单和七个非空普通文件的确切集合及内容，防止多余件或连清单换件。
-- Windows 试装离线包并验证 [JR 换源](../../tests/distribution/source-switch.integration.ts)，不代替三包的升级回退。仅新建版本标签触发的发布作业有写权限，复核两端制品 ID、标签和提交后才能上传点名的七个文件，不重建、不换件。
+- `build` 运行基础门禁，取发行脚本首次生成的清单摘要 `sumsHash`。在[消费专项](../../tests/distribution/public-modules.integration.ts)前后核对七个非空普通文件的精确集合、原清单摘要和六件内容。
+  把七件作为一个制品上传，交出唯一制品 ID、版本、文件名和清单摘要。手动预演到此为止。
+- `publish` 只依赖 `build`，仅新建匹配版本的标签时运行，只有它有发布写权限。按本次构建交出的唯一 ID 下载，空值或多 ID 均拒绝。
+  复核七件集合、原清单摘要、逐件摘要、标签和提交，点名上传六件及清单，不重建、不覆盖。
+
+取消专用换源脚本。仅在[本地安装回归](../../tests/installation/source-switch.test.ts)保留一个同版同内容的换源对照，核对短命令实际指向的来源。它既不验证三包升级回退，也不能代替使用者反馈。
 
 #### 独立项目与使用说明
 
@@ -102,7 +107,7 @@ JR 版本标识发行批次，不代替后两包[各自的版本](../../docs/rec
 
 ## Implementation Observations
 
-截至 `8c14026` 的阶段交接仅覆盖[准备](tasks.md#readiness)和[实施](tasks.md#implementation)至 1.4。Metrics 随包说明已有并行改动，最终快照须重建候选并重新核对摘要。
+保留 `8c14026` 阶段交接中的[准备](tasks.md#readiness)和[实施](tasks.md#implementation)至 1.3。云端验收范围改变，1.4 须按 Linux 工作流重验。Metrics 随包说明已变，最终快照须重建候选并重新核对摘要。
 
 **Linux x64 实测**（Node 24.18.0、Bun 1.4.4、pnpm 11.9.0、TypeScript 7.0.2）：
 
@@ -111,11 +116,6 @@ JR 版本标识发行批次，不代替后两包[各自的版本](../../docs/rec
 - `bun run release --check-version`、`bun run release ./candidate` 和七件校验通过。
   Settings 0.3.0 四个入口及声明与随版包一致，Access 0.8.0、Metrics 0.1.0 均与各自清单一致。
 - 三包单装、联合编译和搬移通过。换目录冻结恢复用了预热缓存和受控回环源，不能证明冷恢复。
-- 离线安装后，同版同内容的 JR 全局换源和切回通过；三包的[升级和回退](tasks.md#verification)仍需用不同版本验证。
 - `bun run gate --scope distribution --scope integrations` 指定两域 147 项通过。该次包含并行文档和随版脚本改动，不是全量门禁。
 
-**工作流静态审查**：核对了手动预演只读、发布条件、制品 ID 和点名上传。
-
-**Linux 模拟**：合成候选的缺件、多件、错版及连清单换件等 35 组反例均被拒绝。模拟 Windows 步骤时，错版或入口不同不会交出 ID。
-
-**待云端实测**：工作流识别、实际制品传递、空缓存从公开源恢复依赖和 Windows 试装换源，按[最终提交后的交接](tasks.md#最终提交后的交接)另验。
+**尚未预演**：本批候选和正式版均未对外供应。[最终提交后](tasks.md#最终提交后的交接)另验 Linux 构建、冷恢复、原件核验和制品上传。预演不执行发布作业，不能证明该作业已下载或发布原件。

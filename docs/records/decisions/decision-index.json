@@ -121,7 +121,8 @@
       "261230-switch-global-jr-by-affected-state": "sha256:210ff10c8f1cf3a67e08c95506e8ae6c5e77f07730de8cd99c62e345f8ff8d63",
       "261230-switch-only-default-jr": "sha256:d8de9e74de56fbb5dd8de72245c329198a0b474726dde7434b29cf1fdf845304",
       "261230-try-from-the-users-starting-point": "sha256:0600d6d28147048894563be1e41c2eee786bad3e38fc86c135df4c2725871a98",
-      "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef"
+      "261230-verify-global-install-targets": "sha256:96a00bac9fa60941fdf22266b0349cb62aef4400affafe0e80b943d6c5123eef",
+      "261231-resume-hosted-batch-events": "sha256:76b1d1a0820efc1196a6a423100defacf2792aa3575e9a1d18bd1b4b485c0aee"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -2144,6 +2145,23 @@
       "tags": [
         "installation",
         "recovery"
+      ],
+      "relations": []
+    },
+    "261231-resume-hosted-batch-events": {
+      "name": "resume-hosted-batch-events",
+      "sourcePath": "261231-resume-hosted-batch-events.md",
+      "title": "用有界事件日志续查托管批次变化",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-31T07:25:09Z",
+      "purpose": "让不同进程断线后能补读已提交的批次变化，并知道何时无法再证明历史连续",
+      "background": "两次相同列表之间可能有批次被接管又清理，进程通知和恢复增量都不能作为客户端的续读依据",
+      "decision": "宿主将最小业务事件与状态一致提交，消费者自存位置，超出保留范围显式报告缺口，执行恢复仍以状态为准",
+      "tags": [
+        "events",
+        "hosting",
+        "persistence"
       ],
       "relations": []
     }
